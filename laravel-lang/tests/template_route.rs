@@ -1,0 +1,93 @@
+mod support;
+
+use laravel::prelude::*;
+use laravel::testing::prelude::*;
+use laravel::view::view;
+use laravel_lang::routing::LocalizedRoutes;
+
+mod products {
+    use laravel::prelude::*;
+
+    pub async fn show(Params(id): Params<String>) -> String {
+        id
+    }
+
+    pub async fn index() -> &'static str {
+        "index"
+    }
+}
+
+mod plain {
+    use laravel::prelude::*;
+
+    pub async fn show(Params(id): Params<String>) -> String {
+        id
+    }
+}
+
+async fn render(Params(kind): Params<String>) -> impl IntoResponse {
+    view("fixtures::route", serde_json::json!({ "kind": kind }))
+}
+
+fn app() -> Application {
+    support::configure()
+        .with_views(|views, _| {
+            views.namespace("fixtures", "tests/fixtures/views");
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.localized(|route| {
+                    route.get("/products", products::index);
+                    route.get("/products/{id}", products::show);
+                });
+                route.get("/plain/{id}", plain::show);
+                route.get("/render/{kind}", render);
+            });
+        })
+        .create()
+}
+
+#[laravel::test(app = app)]
+async fn template_route_is_localized(app: Application) {
+    app.get("/render/localized")
+        .header("accept-language", "et")
+        .await
+        .assert_see("/tooted/5");
+    app.get("/render/localized")
+        .header("accept-language", "en")
+        .await
+        .assert_see("/en/products/5");
+}
+
+#[laravel::test(app = app)]
+async fn template_route_explicit_locale(app: Application) {
+    app.get("/render/locale")
+        .header("accept-language", "et")
+        .await
+        .assert_see("/en/products/5");
+}
+
+#[laravel::test(app = app)]
+async fn template_route_non_localized_unchanged(app: Application) {
+    app.get("/render/plain")
+        .header("accept-language", "en")
+        .await
+        .assert_see("http://localhost/plain/1");
+}
+
+#[laravel::test(app = app)]
+async fn template_route_query_kwargs(app: Application) {
+    app.get("/render/query")
+        .header("accept-language", "et")
+        .await
+        .assert_see("/en/products?page=2");
+}
+
+#[laravel::test(app = app)]
+async fn template_route_bare_name_and_unsupported_locale(app: Application) {
+    app.get("/render/named")
+        .header("accept-language", "en")
+        .await
+        .assert_see("/en/products?page=3");
+    app.get("/render/bad").await.assert_status(500);
+}

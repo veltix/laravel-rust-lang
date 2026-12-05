@@ -194,7 +194,13 @@ fn register<H, T, R>(
         }, _ => {});
     }
 
-    registry::record(std::any::TypeId::of::<H>(), &canonical, uris, build);
+    registry::record(
+        std::any::TypeId::of::<H>(),
+        std::any::type_name::<H>(),
+        &canonical,
+        uris,
+        build,
+    );
 }
 
 /// The URI as the router stores it: a leading slash and no trailing one.

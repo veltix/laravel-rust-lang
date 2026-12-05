@@ -8,8 +8,8 @@ pub use props::inertia_props;
 
 #[cfg(feature = "minijinja")]
 mod template {
-    use laravel::view::minijinja::value::Kwargs;
-    use laravel::view::minijinja::{Environment, Error, Value};
+    use laravel::view::minijinja::value::{Kwargs, Rest, ValueKind};
+    use laravel::view::minijinja::{Environment, Error, ErrorKind, State, Value};
 
     use crate::locale::with_config;
     use crate::{choice, get, locale};
@@ -23,6 +23,87 @@ mod template {
         environment.add_function("alternates", || {
             Value::from_serialize(crate::switcher::current_alternates())
         });
+
+        // The framework's own `route` is registered before this runs.
+        let builtin = environment
+            .globals()
+            .find_map(|(name, value)| (name == "route").then_some(value));
+        match builtin {
+            Some(builtin) => environment.add_function(
+                "route",
+                move |state: &State, name: String, args: Rest<Value>, kwargs: Kwargs| {
+                    route(&builtin, state, &name, &args, kwargs)
+                },
+            ),
+            // The built-in can't be delegated to, so leave `route()` alone.
+            None => environment.add_function("lroute", |name: String, args: Rest<Value>, kwargs: Kwargs| {
+                localized_route(&name, &args, &kwargs)?.ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::InvalidOperation,
+                        format!("no localized route's handler is `{name}`"),
+                    )
+                })
+            }),
+        }
+    }
+
+    /// `route(name, *params, locale=.., **named)`: a localized route's URL in the current locale
+    /// or `locale`; any other route is the framework's.
+    fn route(builtin: &Value, state: &State, name: &str, args: &[Value], kwargs: Kwargs) -> Result<String, Error> {
+        if let Some(url) = localized_route(name, args, &kwargs)? {
+            return Ok(url);
+        }
+        let mut original = args.to_vec();
+        original.insert(0, Value::from(name));
+        original.push(Value::from(kwargs));
+        Ok(builtin.call(state, &original)?.to_string())
+    }
+
+    /// The URL when `name` is a localized handler, `None` for any other name.
+    fn localized_route(name: &str, args: &[Value], kwargs: &Kwargs) -> Result<Option<String>, Error> {
+        let invalid = |message: String| Error::new(ErrorKind::InvalidOperation, message);
+        let Some(handler) = crate::routing::registry::handler_named(name).map_err(invalid)? else {
+            return Ok(None);
+        };
+        let positional = args.iter().map(param).collect::<Result<Vec<_>, _>>()?;
+        let mut named = Vec::new();
+        let mut chosen = None;
+        for key in kwargs.args().map(str::to_owned).collect::<Vec<_>>() {
+            let value: Value = kwargs.get(&key)?;
+            if key == "locale" {
+                chosen = Some(value.to_string());
+            } else {
+                named.push((key, param(&value)?));
+            }
+        }
+        let locale = chosen.unwrap_or_else(locale);
+        let index = crate::routing::registry::locale_index(&locale)
+            .ok_or_else(|| invalid(format!("`{locale}` is not a supported locale")))?;
+        crate::routing::registry::url_for_strings(handler, index, positional, named)
+            .map(Some)
+            .map_err(|error| invalid(error.to_string()))
+    }
+
+    /// A route parameter from a template: a string, a number, or a map with an `id`.
+    fn param(value: &Value) -> Result<String, Error> {
+        match value.kind() {
+            ValueKind::String | ValueKind::Number => Ok(value.to_string()),
+            ValueKind::Map => value
+                .get_attr("id")
+                .ok()
+                .filter(|id| matches!(id.kind(), ValueKind::String | ValueKind::Number))
+                .map(|id| id.to_string())
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::InvalidOperation,
+                        "a route parameter given a map uses its `id`, which this one doesn't have",
+                    )
+                }),
+            kind => Err(Error::new(
+                ErrorKind::InvalidOperation,
+                format!("a route parameter must be a string, a number or a map with an `id`, not {kind}"),
+            )),
+        }
     }
 
     /// `t(key, name=value, ..)`; an integer `count` picks the plural form.

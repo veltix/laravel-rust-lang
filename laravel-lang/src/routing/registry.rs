@@ -46,6 +46,8 @@ pub(crate) enum LocaleMatch {
 pub(crate) type Builder = Arc<dyn Fn(usize, &[String], &[(String, String)]) -> laravel::Result<String> + Send + Sync>;
 
 struct Localized {
+    /// `type_name` of the handler, which is what the framework names routes by.
+    name: &'static str,
     canonical: String,
     /// Locale and URI pattern, in `LANG_LOCALES` order.
     uris: Vec<(String, String)>,
@@ -66,7 +68,13 @@ fn read<R>(f: impl FnOnce(&Registry) -> R) -> R {
 
 /// Records a localized route. A pattern already recorded, such as a `POST` route on a `GET`
 /// route's URI, keeps its first handler.
-pub(crate) fn record(handler: TypeId, canonical: &str, uris: Vec<(String, String)>, build: Builder) {
+pub(crate) fn record(
+    handler: TypeId,
+    name: &'static str,
+    canonical: &str,
+    uris: Vec<(String, String)>,
+    build: Builder,
+) {
     let mut registry = REGISTRY.write().unwrap_or_else(PoisonError::into_inner);
     for (locale, uri) in &uris {
         registry
@@ -79,10 +87,45 @@ pub(crate) fn record(handler: TypeId, canonical: &str, uris: Vec<(String, String
         .entry(canonical.to_owned())
         .or_insert((handler, LocaleMatch::Canonical));
     registry.handlers.entry(handler).or_insert(Localized {
+        name,
         canonical: canonical.to_owned(),
         uris,
         build,
     });
+}
+
+/// The localized handler a template's `route("..")` name means, by the framework's naming rule:
+/// the handler's whole path, or an end of it that starts right after a `::`. `Ok(None)` when no
+/// localized handler has the name.
+///
+/// # Errors
+///
+/// Names the candidates when several localized handlers have the name.
+#[cfg(feature = "minijinja")]
+pub(crate) fn handler_named(name: &str) -> Result<Option<TypeId>, String> {
+    let ends_with =
+        |handler: &str| handler == name || handler.strip_suffix(name).is_some_and(|parent| parent.ends_with("::"));
+    let mut found: Vec<(&'static str, TypeId)> = read(|registry| {
+        registry
+            .handlers
+            .iter()
+            .filter(|(_, localized)| ends_with(localized.name))
+            .map(|(id, localized)| (localized.name, *id))
+            .collect()
+    });
+    found.sort_unstable();
+    match found.as_slice() {
+        [] => Ok(None),
+        [(_, id)] => Ok(Some(*id)),
+        _ => Err(format!(
+            "`{name}` could be the handler of more than one route: name more of its path, such as {}",
+            found
+                .iter()
+                .map(|(name, _)| format!("`{name}`"))
+                .collect::<Vec<_>>()
+                .join(" or ")
+        )),
+    }
 }
 
 /// Which registration serves a localized handler in a locale.
