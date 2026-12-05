@@ -6,6 +6,10 @@ use crate::config::LangConfig;
 
 const KEY: &str = "laravel_lang.locale";
 
+tokio::task_local! {
+    static LOCALE: String;
+}
+
 /// Reads the language configuration, or `None` outside the application or
 /// when `LangServiceProvider` isn't registered.
 pub(crate) fn with_config<R>(read: impl FnOnce(&LangConfig) -> R) -> Option<R> {
@@ -13,11 +17,19 @@ pub(crate) fn with_config<R>(read: impl FnOnce(&LangConfig) -> R) -> Option<R> {
     laravel::config().get::<LangConfig>().map(read)
 }
 
-/// The locale for the current request, command, or job: the one chosen with
-/// [`set_locale`], else the configured default (`"en"` when the package isn't
-/// configured or no application is running).
+/// The locale for the current request, command, or job: the innermost
+/// [`with_locale`] scope, else the one chosen with [`set_locale`], else the
+/// configured default.
+///
+/// Outside an application context the default is unknown and this returns
+/// `"en"`. That includes a bare `tokio::spawn`, which doesn't carry the
+/// context: wrap spawned work in [`with_locale`] (inside the application) or
+/// spawn it in a way that keeps the context.
 #[must_use]
 pub fn locale() -> String {
+    if let Ok(scoped) = LOCALE.try_with(Clone::clone) {
+        return scoped;
+    }
     if Context::current().is_some()
         && let Some(chosen) = context::get_hidden::<String>(KEY)
     {
@@ -27,6 +39,7 @@ pub fn locale() -> String {
 }
 
 /// Chooses the locale for the rest of the current request, command, or job.
+/// An enclosing [`with_locale`] scope still wins within its future.
 ///
 /// # Errors
 ///
@@ -55,20 +68,17 @@ pub fn set_locale(locale: &str) -> laravel::Result<()> {
     }
 }
 
-/// Runs `future` with `locale` as the current locale, then restores the
-/// previous one (or none). If the locale can't be set, `future` runs unchanged.
+/// Runs `future` with `locale` as the current locale. The locale is scoped to
+/// `future` itself, so concurrent futures in one task don't see each other's
+/// locale and a dropped future leaves nothing behind. If the locale isn't
+/// supported or no application is running, `future` runs unchanged.
+///
+/// Inside the scope this wins over [`set_locale`], which changes the
+/// request-level locale that applies again once the scope ends. Work moved to
+/// a new task with `tokio::spawn` needs its own `with_locale`.
 pub async fn with_locale<F: Future>(locale: &str, future: F) -> F::Output {
-    if Context::current().is_none() {
+    if with_config(|config| config.supports(locale)) != Some(true) {
         return future.await;
     }
-    let previous = context::get_hidden::<String>(KEY);
-    let switched = set_locale(locale).is_ok();
-    let output = future.await;
-    if switched {
-        match previous {
-            Some(previous) => context::add_hidden(KEY, previous),
-            None => context::forget_hidden(KEY),
-        }
-    }
-    output
+    LOCALE.scope(locale.to_owned(), future).await
 }

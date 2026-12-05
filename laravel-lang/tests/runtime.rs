@@ -42,6 +42,47 @@ async fn with_locale_restores(_app: Application) {
 }
 
 #[laravel::test(app = support::create)]
+async fn concurrent_with_locale_futures_keep_their_own_locale(_app: Application) {
+    async fn observe(code: &str) -> (String, String) {
+        with_locale(code, async {
+            let before = locale();
+            tokio::task::yield_now().await;
+            tokio::task::yield_now().await;
+            (before, locale())
+        })
+        .await
+    }
+
+    let (en, et) = tokio::join!(observe("en"), observe("et"));
+    assert_eq!(en, ("en".to_owned(), "en".to_owned()));
+    assert_eq!(et, ("et".to_owned(), "et".to_owned()));
+    assert_eq!(locale(), "et");
+}
+
+#[laravel::test(app = support::create)]
+async fn cancelled_with_locale_leaves_the_outer_locale(_app: Application) {
+    set_locale("et").unwrap();
+    let timed_out = tokio::time::timeout(
+        std::time::Duration::from_millis(20),
+        with_locale("en", std::future::pending::<()>()),
+    )
+    .await;
+    assert!(timed_out.is_err());
+    assert_eq!(locale(), "et");
+}
+
+#[laravel::test(app = support::create)]
+async fn enclosing_with_locale_wins_over_set_locale(_app: Application) {
+    let inside = with_locale("en", async {
+        set_locale("et").unwrap();
+        locale()
+    })
+    .await;
+    assert_eq!(inside, "en");
+    assert_eq!(locale(), "et");
+}
+
+#[laravel::test(app = support::create)]
 async fn missing_key_returns_key(_app: Application) {
     assert_eq!(get("No such key", &[]), "No such key");
     assert_eq!(choice("messages.nope", 2, &[]), "messages.nope");

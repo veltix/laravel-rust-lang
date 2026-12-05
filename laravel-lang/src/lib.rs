@@ -1,3 +1,5 @@
+extern crate self as laravel_lang;
+
 mod catalog;
 mod config;
 pub mod format;

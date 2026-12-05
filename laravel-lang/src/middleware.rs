@@ -16,7 +16,10 @@ pub trait PreferredLocale: Send + Sync {
 }
 
 /// Picks the locale from the session, then [`PreferredLocale`], then
-/// `Accept-Language`, then the default, and remembers it in the session.
+/// `Accept-Language`, then the default. It only reads the session: the
+/// `laravel_lang.locale` key is written by an explicit choice (a language
+/// switcher), never by negotiation, so a later change to the user's preference
+/// or browser language takes effect on the next request.
 #[middleware]
 pub async fn resolve_locale(request: Request, next: Next) -> Response {
     let Some(config) = with_config(Clone::clone) else {
@@ -24,11 +27,7 @@ pub async fn resolve_locale(request: Request, next: Next) -> Response {
     };
 
     let locale = choose(&request, &config).await;
-    if set_locale(&locale).is_ok()
-        && let Ok(session) = request.session()
-    {
-        session.put(SESSION_KEY, &locale);
-    }
+    let _ = set_locale(&locale);
     next.run(request).await
 }
 

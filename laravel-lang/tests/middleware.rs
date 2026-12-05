@@ -102,8 +102,7 @@ async fn unsupported_session_locale_is_ignored(app: Application) {
         .with_session(json!({ "laravel_lang": { "locale": "fr" } }))
         .header("accept-language", "en")
         .await
-        .assert_see("en")
-        .assert_session_has("laravel_lang.locale", "en");
+        .assert_see("en");
 }
 
 #[laravel::test(app = create_with_hook)]
@@ -120,9 +119,19 @@ async fn session_wins_over_the_hook(app: Application) {
 }
 
 #[laravel::test(app = create)]
-async fn resolved_locale_is_stored_in_session(app: Application) {
+async fn negotiated_locale_is_not_stored_in_session(app: Application) {
     app.get("/locale")
         .header("accept-language", "en")
         .await
-        .assert_session_has("laravel_lang.locale", "en");
+        .assert_see("en")
+        .assert_session_missing("laravel_lang.locale");
+}
+
+#[laravel::test(app = create_with_hook)]
+async fn preferred_locale_applies_on_every_request_without_session(app: Application) {
+    app.get("/locale")
+        .await
+        .assert_see("en")
+        .assert_session_missing("laravel_lang.locale");
+    app.get("/locale").await.assert_see("en");
 }

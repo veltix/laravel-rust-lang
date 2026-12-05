@@ -17,6 +17,8 @@ static CATALOG: OnceLock<Catalog> = OnceLock::new();
 
 /// Registers a package's language files under `namespace` (`namespace::file.key`).
 /// Call from a provider's `register`; repeated calls for a namespace are ignored.
+/// The catalog is built once, on first use or boot, so namespaces added after
+/// that are ignored.
 pub fn add_namespace(namespace: &'static str, files: LangFiles) {
     let mut namespaces = NAMESPACES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if !namespaces.iter().any(|(existing, _)| *existing == namespace) {
