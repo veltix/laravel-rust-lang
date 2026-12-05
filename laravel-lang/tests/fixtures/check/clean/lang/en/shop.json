@@ -1,0 +1,5 @@
+{
+    "title": "Shop",
+    "items": { "one": ":count item", "other": ":count items" },
+    "cart": { "empty": "Your cart is empty" }
+}

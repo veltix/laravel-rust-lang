@@ -1,0 +1,5 @@
+{
+    "title": "Shop",
+    "greeting": "Hello :name, you have :count orders",
+    "extra": "Only in English"
+}

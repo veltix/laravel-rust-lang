@@ -4,6 +4,10 @@ use std::path::{Path, PathBuf};
 
 use laravel::console::{Console, command};
 
+mod check;
+
+pub use check::{Group, Report, check};
+
 const DEFAULT_SOURCE_LOCALE: &str = "en";
 const DEFAULT_LANG_DIR: &str = "lang";
 

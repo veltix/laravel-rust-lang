@@ -109,38 +109,12 @@ impl Catalog {
 
     /// `locale.json` is flat; `locale/file.json` is nested under `file.`.
     fn add(&mut self, path: &str, contents: &str, namespace: Option<&str>) -> Result<(), String> {
-        let stem = path.strip_suffix(".json").unwrap_or(path);
-        let (locale, file) = match stem.split_once('/') {
-            Some((locale, file)) => (locale, Some(file.replace('/', "."))),
-            None => (stem, None),
-        };
-        let source = match (namespace, &file) {
-            (Some(namespace), Some(file)) => format!("{namespace}::{file}"),
-            (Some(namespace), None) => format!("{namespace}::"),
-            (None, Some(file)) => file.clone(),
-            (None, None) => String::new(),
-        };
-        let prefix = match (namespace, file) {
-            (Some(namespace), Some(file)) => format!("{namespace}::{file}."),
-            (Some(namespace), None) => format!("{namespace}::"),
-            (None, Some(file)) => format!("{file}."),
-            (None, None) => String::new(),
-        };
-
-        let value: Value = serde_json::from_str(contents)
-            .map_err(|error| format!("{path}: invalid JSON at line {}: {error}", error.line()))?;
-        let Value::Object(map) = value else {
-            return Err(format!("{path}: expected a JSON object"));
-        };
-        let mut fresh = HashMap::new();
-        for (key, value) in map {
-            flatten(path, &format!("{prefix}{key}"), value, &mut fresh)?;
+        let parsed = parse_file(path, contents, namespace)?;
+        let sources = self.sources.entry(parsed.locale.clone()).or_default();
+        for key in parsed.entries.keys() {
+            sources.insert(key.clone(), parsed.source.clone());
         }
-        let sources = self.sources.entry(locale.to_owned()).or_default();
-        for key in fresh.keys() {
-            sources.insert(key.clone(), source.clone());
-        }
-        self.locales.entry(locale.to_owned()).or_default().extend(fresh);
+        self.locales.entry(parsed.locale).or_default().extend(parsed.entries);
         Ok(())
     }
 
@@ -221,6 +195,50 @@ pub(crate) fn frontend_messages(locale: &str, fallback: &str, allow: &[String]) 
         messages.extend(catalog.frontend(name, allow));
     }
     messages
+}
+
+/// One language file, flattened.
+pub(crate) struct ParsedFile {
+    pub(crate) locale: String,
+    /// `""` for the flat `{locale}.json`, `file` for `{locale}/file.json`, `ns::file` in a namespace.
+    source: String,
+    pub(crate) entries: HashMap<String, Entry>,
+}
+
+/// Flattens the file at `path` (relative to the language directory) into dotted keys.
+pub(crate) fn parse_file(path: &str, contents: &str, namespace: Option<&str>) -> Result<ParsedFile, String> {
+    let stem = path.strip_suffix(".json").unwrap_or(path);
+    let (locale, file) = match stem.split_once('/') {
+        Some((locale, file)) => (locale, Some(file.replace('/', "."))),
+        None => (stem, None),
+    };
+    let source = match (namespace, &file) {
+        (Some(namespace), Some(file)) => format!("{namespace}::{file}"),
+        (Some(namespace), None) => format!("{namespace}::"),
+        (None, Some(file)) => file.clone(),
+        (None, None) => String::new(),
+    };
+    let prefix = match (namespace, file) {
+        (Some(namespace), Some(file)) => format!("{namespace}::{file}."),
+        (Some(namespace), None) => format!("{namespace}::"),
+        (None, Some(file)) => format!("{file}."),
+        (None, None) => String::new(),
+    };
+
+    let value: Value = serde_json::from_str(contents)
+        .map_err(|error| format!("{path}: invalid JSON at line {}: {error}", error.line()))?;
+    let Value::Object(map) = value else {
+        return Err(format!("{path}: expected a JSON object"));
+    };
+    let mut entries = HashMap::new();
+    for (key, value) in map {
+        flatten(path, &format!("{prefix}{key}"), value, &mut entries)?;
+    }
+    Ok(ParsedFile {
+        locale: locale.to_owned(),
+        source,
+        entries,
+    })
 }
 
 fn flatten(path: &str, key: &str, value: Value, out: &mut HashMap<String, Entry>) -> Result<(), String> {

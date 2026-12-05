@@ -1,0 +1,5 @@
+{
+    "title": "Pood",
+    "items": { "one": ":count ese", "other": ":count eset" },
+    "cart": { "empty": "Ostukorv on tühi" }
+}
