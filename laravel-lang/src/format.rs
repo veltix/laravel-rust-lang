@@ -39,6 +39,7 @@ pub fn format(entry: &Entry, locale: &str, params: &[(&str, String)], count: Opt
     replace_placeholders(text, &candidates)
 }
 
+#[allow(dead_code)] // used by later tasks
 pub(crate) fn placeholders(text: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     let mut rest = text;
