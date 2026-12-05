@@ -6,7 +6,7 @@ import { createTranslator, type LangProps, type Params, type Translator } from '
 /** Reactive translator for the `lang` prop shared by the laravel-lang crate. */
 export function useLang(): ComputedRef<Translator> {
     const page = usePage<{ lang: LangProps }>();
-    return computed(() => createTranslator(page.props.lang));
+    return computed(() => createTranslator(page.props?.lang));
 }
 
 /** Installs a global `$t(key, params)` for templates. */

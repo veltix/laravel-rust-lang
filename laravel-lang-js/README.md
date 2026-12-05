@@ -28,7 +28,12 @@ import { LangPlugin, useLang } from 'laravel-lang/vue';
 
 `laravel-lang/svelte` ships as `svelte.svelte.js` (it uses runes), so your Svelte bundler plugin compiles it. Framework-free: `createTranslator(lang)` from `laravel-lang`. The framework packages (`react`/`@inertiajs/react`, `vue`/`@inertiajs/vue3`, `svelte`/`@inertiajs/svelte`) are optional peer dependencies, needed only for the matching subpath.
 
+Svelte support needs `@inertiajs/svelte` >= 3 (rune-based `page`); `lang`, `t` and `choice` fall back to an empty translator (keys translate to themselves) when the page has no `lang` prop.
+
 ## Packaging
+
+If the app consumes this package through `file:` and you run `npm install` at the app root, it can prune this package's `node_modules`; run `rm -rf node_modules && npm install` in `packages/laravel-lang-js` afterwards.
+
 
 `exports` point at `dist/` (`npm run build` runs `tsc`; `prepack` does it for you). Inside the playground app, `vite.config.ts` and `tsconfig.json` alias `laravel-lang` to `src/`, so the app builds and type-checks without building the package first. `dist/` is not committed.
 

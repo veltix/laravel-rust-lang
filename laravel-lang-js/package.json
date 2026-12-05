@@ -21,13 +21,13 @@
             "default": "./dist/react.js"
         },
         "./vue": {
-            "types": "dist/vue.d.ts",
-            "default": "dist/vue.js"
+            "types": "./dist/vue.d.ts",
+            "default": "./dist/vue.js"
         },
         "./svelte": {
-            "types": "dist/svelte.svelte.d.ts",
-            "svelte": "dist/svelte.svelte.js",
-            "default": "dist/svelte.svelte.js"
+            "types": "./dist/svelte.svelte.d.ts",
+            "svelte": "./dist/svelte.svelte.js",
+            "default": "./dist/svelte.svelte.js"
         }
     },
     "scripts": {

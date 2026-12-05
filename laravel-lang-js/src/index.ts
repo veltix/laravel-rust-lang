@@ -25,9 +25,13 @@ export interface Translator {
     alternates: Alternate[];
 }
 
+/** Used when the page carries no `lang` prop: every key translates to itself. */
+const EMPTY: LangProps = { locale: '', fallback_locale: '', locales: [], messages: {}, alternates: [] };
+
 /** `count` must be an integer: the Rust side takes an `i64`, so non-integers have no equivalent.
  * Mirrors `format.rs` in the laravel-lang crate: keep the two in step (see formatting.json). */
-export function createTranslator(lang: LangProps): Translator {
+export function createTranslator(lang: LangProps | null | undefined): Translator {
+    lang ??= EMPTY;
     const messages = new Map(Object.entries(lang.messages));
     const rules = pluralRules(lang.locale);
 
