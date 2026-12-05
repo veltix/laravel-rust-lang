@@ -50,7 +50,7 @@ The provider:
 
 - adds `resolve_locale` (picks the request's locale) and `hreflang` (adds `<link rel="alternate" hreflang>` and `og:locale` to localized pages) to the `web` middleware group, and `resolve_api_locale` (from `Accept-Language`) to the `api` group;
 - registers `GET /locale/{locale}`, the language switch endpoint;
-- translates the framework's validation errors and its "This action is unauthorized." `403` message;
+- translates the framework's validation errors (the JSON `422` and the errors flashed with the redirect back, whose old input stays the framework's, without password fields) and, on both the `web` and `api` groups, its "This action is unauthorized." `403` message;
 - adds the MiniJinja functions `t`, `locale`, `locales`, `alternates` and a locale-aware `route`;
 - adds the `lang:add`, `lang:publish` and `lang:check` commands;
 - checks the configuration, the language files and the localized routes at boot, so mistakes stop the app from starting instead of failing on a request.
@@ -242,7 +242,7 @@ Validation rule templates have no fallback to another locale: a locale whose `va
 laravel lang:check            # or: cargo run -- lang:check
 ```
 
-It exits `1` on errors: invalid JSON, configured locales without files, keys used in `src/` or `resources/` but missing from the source locale (frontend `t('..')`, `choice('..')`, Svelte `$t('..')`/`$choice('..')`, `lang.t('..')` and template `t('..')` calls), and placeholders that differ from the source locale. Warnings, which still exit `0`: keys missing in other locales, and files using `route!`/`redirect!` without importing them from `laravel_lang`. `--unused` lists source keys nothing references. Rust usage counts `t!("..")`, `laravel_lang::get/choice/has("..")` and `lang::get/choice/has("..")`; a bare `get("..")` imported with `use laravel_lang::get` is too ambiguous to detect, so call it with a path or its key shows as unused. The configured locales come from `--locales et,en`, else `LANG_LOCALES` in the environment or `.env`; CI usually has no `.env`, so pass `--locales` (or set `LANG_LOCALES`) there, or the missing-locale checks have nothing to compare. A template-literal call such as `` t(`status.${name}`) `` marks every key under `status.` as used.
+It exits `1` on errors: invalid JSON, configured locales without files, keys used in `src/` or `resources/` but missing from the source locale (frontend `t('..')`, `choice('..')`, Svelte `$t('..')`/`$choice('..')`, `lang.t('..')` and template `t('..')` calls), and placeholders that differ from the source locale. Warnings, which still exit `0`: keys missing in other locales, files using `route!`/`redirect!` without importing them from `laravel_lang`, and `lang/vendor/{namespace}/` overrides of a registered package's keys that the package doesn't have or whose placeholders differ from the package's. `--unused` lists source keys nothing references. Rust usage counts `t!("..")`, `laravel_lang::get/choice/has("..")` and `lang::get/choice/has("..")`; a bare `get("..")` imported with `use laravel_lang::get` is too ambiguous to detect, so call it with a path or its key shows as unused. The configured locales come from `--locales et,en`, else `LANG_LOCALES` in the environment or `.env`; CI usually has no `.env`, so pass `--locales` (or set `LANG_LOCALES`) there, or the missing-locale checks have nothing to compare. A template-literal call such as `` t(`status.${name}`) `` marks every key under `status.` as used.
 
 ## Limits
 

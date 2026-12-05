@@ -63,7 +63,7 @@ The provider:
 
 - adds `resolve_locale` and `hreflang` to the `web` middleware group, and `resolve_api_locale` to the `api` group;
 - registers `GET /locale/{locale}`, the language switch endpoint;
-- registers a renderer that translates validation errors, and middleware that translates the `403` "This action is unauthorized." message;
+- registers a renderer that translates validation errors, with `web` middleware that flashes the translated errors with the framework's redirect back, and adds `translate_unauthorized`, which translates the `403` "This action is unauthorized." message, to both the `web` and `api` groups;
 - adds the MiniJinja functions `t`, `locale`, `locales`, `alternates`, and wraps `route` to build localized URLs;
 - adds the `lang:add`, `lang:publish` and `lang:check` commands;
 - validates the configuration, the language files and the localized routes at boot. A mistake there stops the application from starting rather than failing a request later.
@@ -312,7 +312,7 @@ On a localized route, the `hreflang` middleware adds `<link rel="alternate" href
 
 ## Validation messages
 
-Validation errors are translated in the current locale, in both shapes the framework renders them: the JSON `422` response (`message` and `errors`) and the redirect back with errors and old input (Inertia forms included). The package ships the messages in English (the framework's own wording) and Estonian.
+Validation errors are translated in the current locale, in both shapes the framework renders them: the JSON `422` response (`message` and `errors`) and the redirect back with errors and old input (Inertia forms included). The redirect is the framework's own, so the old input leaves out password fields as it always does; only the flashed errors are translated. The package ships the messages in English (the framework's own wording) and Estonian.
 
 ### `validation.json`
 
@@ -400,12 +400,12 @@ laravel lang:check [--unused] [--locales et,en]
 
 Run it in CI. It exits with `1` when it finds errors:
 
-- language files that aren't valid JSON;
+- language files that aren't valid JSON, package overrides under `lang/vendor/` included;
 - configured locales without language files, or a source locale without any;
 - keys used in `src/` or `resources/` but missing from the source locale: `t('..')`, `choice('..')`, `$t('..')`, `$choice('..')` and method calls such as `lang.t('..')` or `$lang.choice('..')` in `.ts`, `.tsx`, `.js`, `.jsx`, `.vue` and `.svelte` files, and `t('..')` in `resources/views/**/*.html`;
 - translations whose placeholders differ from the source locale's.
 
-It warns, exiting with `0`, about keys missing in a locale and Rust files that use `route!` or `redirect!` without importing them from `laravel_lang`. `--unused` lists source keys nothing references (`validation`, `routes` and `auth` files count as used; a template-literal call such as `` t(`status.${name}`) `` counts every key under `status.`). In Rust, `t!("..")`, `laravel_lang::get/choice/has("..")` and `lang::get/choice/has("..")` count as usage. A bare `get("..")` brought in with `use laravel_lang::get` isn't detected (the name is too common to match safely), so its key is listed as unused; call it with a path instead. `--locales` replaces `LANG_LOCALES`, which is otherwise read from the environment or `.env`. CI runners usually have no `.env`, so pass `--locales et,en` (or set `LANG_LOCALES`) there; without either, the configured-locale checks are skipped.
+It warns, exiting with `0`, about keys missing in a locale, Rust files that use `route!` or `redirect!` without importing them from `laravel_lang`, and overrides in `lang/vendor/{namespace}/` of a registered package's keys that the package doesn't have or whose placeholders differ from the package's entry (in the same locale, else the source locale). Run as `laravel lang:check`, the command sees the packages the application's providers register. `--unused` lists source keys nothing references (`validation`, `routes` and `auth` files count as used; a template-literal call such as `` t(`status.${name}`) `` counts every key under `status.`). In Rust, `t!("..")`, `laravel_lang::get/choice/has("..")` and `lang::get/choice/has("..")` count as usage. A bare `get("..")` brought in with `use laravel_lang::get` isn't detected (the name is too common to match safely), so its key is listed as unused; call it with a path instead. `--locales` replaces `LANG_LOCALES`, which is otherwise read from the environment or `.env`. CI runners usually have no `.env`, so pass `--locales et,en` (or set `LANG_LOCALES`) there; without either, the configured-locale checks are skipped.
 
 All three commands take `--path <application root>` (default `.`).
 
