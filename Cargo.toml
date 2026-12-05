@@ -1,0 +1,4 @@
+[workspace]
+members = ["laravel-rust-lang", "laravel-rust-lang-macros"]
+resolver = "3"
+

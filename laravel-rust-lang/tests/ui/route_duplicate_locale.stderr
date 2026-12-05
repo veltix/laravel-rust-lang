@@ -1,0 +1,5 @@
+error: `locale` given twice
+ --> tests/ui/route_duplicate_locale.rs:4:60
+  |
+4 |     let _ = laravel_rust_lang::route!(show, locale = "en", locale = "et");
+  |                                                            ^^^^^^

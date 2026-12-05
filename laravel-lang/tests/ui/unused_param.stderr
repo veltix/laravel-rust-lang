@@ -1,5 +1,0 @@
-error: `messages.welcome` has no `:nmae` placeholder for this argument
- --> tests/ui/unused_param.rs:2:65
-  |
-2 |     let _ = laravel_lang::t!("messages.welcome", name = "Mari", nmae = "typo");
-  |                                                                 ^^^^

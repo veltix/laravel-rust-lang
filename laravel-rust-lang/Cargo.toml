@@ -1,0 +1,38 @@
+[package]
+name = "laravel-rust-lang"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+# `lang/` is embedded by `lang_files!` at compile time; `skills/` is the agent skill.
+include = ["src/**", "lang/**", "skills/**", "Cargo.toml", "README.md"]
+
+[features]
+minijinja = ["laravel-rust/minijinja"]
+inertia = ["laravel-rust/inertia"]
+
+[dependencies]
+async-trait = "0.1"
+axum = { version = "0.8", default-features = false }
+http = "1"
+icu_locale_core = "2.4.0"
+icu_plurals = "2.4.0"
+laravel-rust-lang-macros = { path = "../laravel-rust-lang-macros", version = "=0.1.0" }
+laravel-rust = { version = "0.2", default-features = false }
+percent-encoding = "2.3"
+regex = "1.13"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tokio = { version = "1", default-features = false, features = ["rt"] }
+toml = "1"
+
+[dev-dependencies]
+laravel-rust-lang = { path = ".", features = ["minijinja", "inertia"] }
+laravel-rust = { version = "0.2", default-features = false, features = ["minijinja", "inertia"] }
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+trybuild = "1.0.126"
+tempfile = "3"
+
+[package.metadata.lang]
+source_locale = "en"
+lang_dir = "tests/fixtures/lang"

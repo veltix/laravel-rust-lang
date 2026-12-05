@@ -1,5 +1,0 @@
-error: `messages.welcome` needs `:name`
- --> tests/ui/missing_param.rs:2:30
-  |
-2 |     let _ = laravel_lang::t!("messages.welcome");
-  |                              ^^^^^^^^^^^^^^^^^^

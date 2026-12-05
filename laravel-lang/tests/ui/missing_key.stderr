@@ -1,5 +1,0 @@
-error: translation key `messages.nope` does not exist in `en`
- --> tests/ui/missing_key.rs:2:30
-  |
-2 |     let _ = laravel_lang::t!("messages.nope");
-  |                              ^^^^^^^^^^^^^^^

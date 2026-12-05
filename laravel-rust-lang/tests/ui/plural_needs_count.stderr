@@ -1,0 +1,5 @@
+error: `messages.apples` is a plural entry and needs `count`
+ --> tests/ui/plural_needs_count.rs:2:35
+  |
+2 |     let _ = laravel_rust_lang::t!("messages.apples");
+  |                                   ^^^^^^^^^^^^^^^^^

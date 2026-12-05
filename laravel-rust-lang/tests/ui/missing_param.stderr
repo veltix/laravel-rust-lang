@@ -1,0 +1,5 @@
+error: `messages.welcome` needs `:name`
+ --> tests/ui/missing_param.rs:2:35
+  |
+2 |     let _ = laravel_rust_lang::t!("messages.welcome");
+  |                                   ^^^^^^^^^^^^^^^^^^
