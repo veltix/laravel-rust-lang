@@ -22,12 +22,14 @@ regex = "1.13"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 tokio = { version = "1", default-features = false, features = ["rt"] }
+toml = "1"
 
 [dev-dependencies]
 laravel-lang = { path = ".", features = ["minijinja", "inertia"] }
 laravel-rust = { version = "0.2", default-features = false, features = ["minijinja", "inertia"] }
 tokio = { version = "1", features = ["macros", "rt", "time"] }
 trybuild = "1.0.126"
+tempfile = "3"
 
 [package.metadata.lang]
 source_locale = "en"

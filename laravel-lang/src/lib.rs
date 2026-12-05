@@ -3,6 +3,7 @@ extern crate self as laravel_lang;
 mod authorization;
 mod catalog;
 mod config;
+pub mod console;
 pub mod format;
 mod frontend;
 pub mod lang;
