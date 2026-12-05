@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Stable must be at least the crates' rust-version (1.99).
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy (workspace, all targets)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Clippy (library feature variants)
+        run: |
+          cargo clippy -p laravel-rust-lang --lib --locked -- -D warnings
+          cargo clippy -p laravel-rust-lang --lib --locked --features minijinja -- -D warnings
+          cargo clippy -p laravel-rust-lang --lib --locked --features inertia -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      # `cargo publish --dry-run -p laravel-rust-lang` can't resolve laravel-rust-lang-macros
+      # until that crate is on crates.io. Packaging the workspace instead verifies both crates,
+      # building laravel-rust-lang against the packaged macros crate.
+      - name: Package
+        run: cargo package --workspace --locked
+
+  js:
+    name: JavaScript
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: js
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: js/package-lock.json
+
+      - run: npm ci
+      - run: npx vitest run
+      - run: npm run build
+      - run: npm pack --dry-run
