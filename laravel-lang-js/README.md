@@ -13,7 +13,20 @@ choice('cart.items', 3); // :count is filled in
 
 `count` must be an integer (the Rust side takes an `i64`; non-integers have no equivalent). A plural entry that formats to an empty string returns the key, as in Rust; a plain empty string stays empty.
 
-Framework-free: `createTranslator(lang)` from `laravel-lang`. `react` and `@inertiajs/react` are optional peer dependencies, needed only for `laravel-lang/react`.
+```ts
+// Vue (@inertiajs/vue3): const lang = useLang(); lang.value.t('key')   |  app.use(LangPlugin) gives $t() in templates
+import { LangPlugin, useLang } from 'laravel-lang/vue';
+```
+
+```svelte
+<!-- Svelte 5 (@inertiajs/svelte >=3, rune-based page) -->
+<script>
+    import { t, choice, lang } from 'laravel-lang/svelte';
+</script>
+<h1>{$t('contact.title')}</h1>
+```
+
+`laravel-lang/svelte` ships as `svelte.svelte.js` (it uses runes), so your Svelte bundler plugin compiles it. Framework-free: `createTranslator(lang)` from `laravel-lang`. The framework packages (`react`/`@inertiajs/react`, `vue`/`@inertiajs/vue3`, `svelte`/`@inertiajs/svelte`) are optional peer dependencies, needed only for the matching subpath.
 
 ## Packaging
 

@@ -19,6 +19,15 @@
         "./react": {
             "types": "./dist/react.d.ts",
             "default": "./dist/react.js"
+        },
+        "./vue": {
+            "types": "dist/vue.d.ts",
+            "default": "dist/vue.js"
+        },
+        "./svelte": {
+            "types": "dist/svelte.svelte.d.ts",
+            "svelte": "dist/svelte.svelte.js",
+            "default": "dist/svelte.svelte.js"
         }
     },
     "scripts": {
@@ -28,25 +37,48 @@
     },
     "devDependencies": {
         "@inertiajs/react": "^3.11.0",
+        "@inertiajs/svelte": "^3.11.0",
+        "@inertiajs/vue3": "^3.11.0",
+        "@sveltejs/vite-plugin-svelte": "^7.3.3",
         "@testing-library/dom": "^10.4.2",
         "@testing-library/react": "^16.3.3",
+        "@testing-library/svelte": "^5.4.2",
         "@types/react": "^19.3.3",
         "@types/react-dom": "^19.3.0",
+        "@vue/test-utils": "^2.6.0",
         "jsdom": "^31.0.1",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
+        "svelte": "^5.60.2",
         "typescript": "^7.0.2",
-        "vitest": "^5.1.2"
+        "vitest": "^5.1.2",
+        "vue": "^3.5.47"
     },
     "peerDependencies": {
         "@inertiajs/react": ">=2",
-        "react": ">=18"
+        "@inertiajs/svelte": ">=3",
+        "@inertiajs/vue3": ">=2",
+        "react": ">=18",
+        "svelte": ">=5",
+        "vue": ">=3.3"
     },
     "peerDependenciesMeta": {
         "@inertiajs/react": {
             "optional": true
         },
         "react": {
+            "optional": true
+        },
+        "@inertiajs/vue3": {
+            "optional": true
+        },
+        "vue": {
+            "optional": true
+        },
+        "@inertiajs/svelte": {
+            "optional": true
+        },
+        "svelte": {
             "optional": true
         }
     }
