@@ -1,0 +1,17 @@
+[package]
+name = "laravel-lang"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[features]
+minijinja = ["laravel-rust/minijinja"]
+inertia = ["laravel-rust/inertia"]
+
+[dependencies]
+laravel-lang-macros = { path = "../laravel-lang-macros" }
+laravel-rust = { version = "0.2", default-features = false }
+
+[dev-dependencies]
+laravel-rust = { version = "0.2", default-features = false, features = ["minijinja"] }
