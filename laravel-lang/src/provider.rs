@@ -6,7 +6,7 @@ use laravel::foundation::ServiceProvider;
 
 use crate::catalog::{self, LangFiles};
 use crate::config::LangConfig;
-use crate::middleware::resolve_locale;
+use crate::middleware::{resolve_api_locale, resolve_locale};
 use crate::switcher::{hreflang, switch_locale};
 
 pub struct LangServiceProvider {
@@ -44,7 +44,12 @@ impl ServiceProvider for LangServiceProvider {
         app.middleware().web(|web| {
             web.append(resolve_locale);
             web.append(hreflang);
+            web.append(crate::validation::load_json_form_input);
         });
+        app.middleware().api(|api| {
+            api.append(resolve_api_locale);
+        });
+        app.errors().render(crate::validation::render_invalid_input);
         app.routing().web(|route| {
             route.get("/locale/{locale}", switch_locale);
         });

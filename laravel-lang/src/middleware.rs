@@ -36,6 +36,22 @@ pub async fn resolve_locale(request: Request, next: Next) -> Response {
     next.run(request).await
 }
 
+/// Picks the locale of an API request from `Accept-Language`, else the default. API routes have
+/// no session, so a remembered choice doesn't apply.
+#[middleware]
+pub async fn resolve_api_locale(request: Request, next: Next) -> Response {
+    let locale = with_config(|config| {
+        request
+            .header("accept-language")
+            .and_then(|header| negotiate(header, &config.locales))
+            .unwrap_or_else(|| config.default_locale.clone())
+    });
+    if let Some(locale) = locale {
+        let _ = set_locale(&locale);
+    }
+    next.run(request).await
+}
+
 /// The locale a localized route's URL is served in, such as `en` for `/en/products/5`, or
 /// [`shared_locale`] for a URL the locale shares with the canonical route. The route's own
 /// middleware sets it too, but only after the web middleware, such as Inertia's `share`, ran.

@@ -1,16 +1,17 @@
-#![allow(dead_code)] // used by later tasks
-
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use serde_json::Value;
 
-use crate::catalog::Catalog;
+use crate::catalog::{Catalog, LangFiles};
 use crate::format::{Entry, format};
 
 /// Key prefixes searched in order: the app's `lang/{locale}/validation.json` first, then the
 /// package's own.
 const SOURCES: [&str; 2] = ["validation.", "laravel_lang::validation."];
 const ATTRIBUTES: [&str; 2] = ["validation.attributes.", "laravel_lang::validation.attributes."];
+const PACKAGE: &str = "laravel_lang::validation.";
+const ENGLISH: &str = include_str!("../../lang/en/validation.json");
 
 /// The validation wording of one locale: rule templates, field labels and the summary sentence.
 /// Looks only in that locale; there is no fallback.
@@ -75,6 +76,32 @@ impl<'a> Templates<'a> {
         (!text.is_empty()).then_some(text)
     }
 
+    /// The `attributes` keys without wildcards, such as `starts_on`.
+    pub(crate) fn attribute_keys(&self) -> impl Iterator<Item = &'a str> {
+        ATTRIBUTES.into_iter().flat_map(|prefix| {
+            self.catalog
+                .texts_under(&self.locale, prefix)
+                .map(|(key, _)| key)
+                .filter(|key| !key.contains('*'))
+        })
+    }
+
+    /// Whether the locale words validation messages exactly as the framework does: the app has no
+    /// `validation.*` keys for it, and its package entries, vendor overrides included, are the
+    /// package's own English.
+    pub(crate) fn is_framework_wording(&self) -> bool {
+        static FRAMEWORK: LazyLock<Catalog> = LazyLock::new(|| {
+            let files = LangFiles(&[("en/validation.json", ENGLISH)]);
+            Catalog::from_files(&LangFiles(&[]), &[("laravel_lang", &files)]).unwrap_or_default()
+        });
+        let entries = |catalog: &'a Catalog, locale: &str| -> HashMap<&'a str, &'a Entry> {
+            catalog.entries_under(locale, PACKAGE).collect()
+        };
+
+        self.catalog.entries_under(&self.locale, "validation.").next().is_none()
+            && entries(self.catalog, &self.locale) == entries(&FRAMEWORK, "en")
+    }
+
     fn text(&self, key: &str) -> Option<&'a str> {
         SOURCES
             .iter()
@@ -102,7 +129,7 @@ fn matches_path(pattern: &str, field: &str) -> bool {
 /// The framework's English templates, by rule, from the package's `en/validation.json`.
 pub(crate) fn english_templates() -> &'static [(&'static str, &'static str)] {
     static TEMPLATES: LazyLock<Vec<(&'static str, &'static str)>> = LazyLock::new(|| {
-        let Ok(Value::Object(map)) = serde_json::from_str(include_str!("../../lang/en/validation.json")) else {
+        let Ok(Value::Object(map)) = serde_json::from_str(ENGLISH) else {
             return Vec::new();
         };
         map.into_iter()
@@ -203,6 +230,37 @@ mod tests {
         assert_eq!(templates.attribute("email"), Some("e-posti aadress"));
         assert_eq!(templates.attribute("items.3"), None);
         assert_eq!(templates.attribute("items.3.name.first"), None);
+    }
+
+    #[test]
+    fn framework_wording_is_the_package_english_without_overrides() {
+        let package: &'static [(&str, &str)] = &[("en/validation.json", EN), ("et/validation.json", ET)];
+        let wording = |app: &'static [(&'static str, &'static str)], locale| {
+            Templates::new(&catalog(app, package), locale).is_framework_wording()
+        };
+        assert!(wording(&[], "en"));
+        assert!(!wording(&[], "et"));
+        assert!(!wording(&[], "fi"));
+        assert!(!wording(
+            &[("en/validation.json", r#"{"required":"Fill in :attribute."}"#)],
+            "en"
+        ));
+        assert!(!wording(
+            &[("en/validation.json", r#"{"attributes":{"email":"email address"}}"#)],
+            "en"
+        ));
+        assert!(!wording(
+            &[("en.json", r#"{"validation.custom.taken":"Taken."}"#)],
+            "en"
+        ));
+        assert!(!wording(
+            &[(
+                "vendor/laravel_lang/en/validation.json",
+                r#"{"required":"Fill in :attribute."}"#
+            )],
+            "en"
+        ));
+        assert!(wording(&[("en/messages.json", r#"{"hello":"Hello"}"#)], "en"));
     }
 
     #[test]

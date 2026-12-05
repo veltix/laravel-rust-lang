@@ -1,0 +1,12 @@
+{
+    "attributes": {
+        "email": "e-posti aadress",
+        "starts_on": "alguskuupäev",
+        "ends_on": "lõppkuupäev",
+        "items.*": "toode nr :position",
+        "rooms.*.name": "toa nimi nr :position"
+    },
+    "custom": {
+        "email_taken": "Välja :attribute aadress on juba kasutusel."
+    }
+}

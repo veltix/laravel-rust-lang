@@ -24,7 +24,7 @@ pub use lang::{choice, get, has, locale, set_locale, with_locale};
 #[doc(hidden)]
 pub use laravel as __laravel;
 pub use laravel_lang_macros::{lang_files, redirect, route, t};
-pub use middleware::{PreferredLocale, negotiate, resolve_locale};
+pub use middleware::{PreferredLocale, negotiate, resolve_api_locale, resolve_locale};
 pub use names::native_name;
 pub use provider::LangServiceProvider;
 pub use switcher::{Alternate, alternates, hreflang, switch_locale};

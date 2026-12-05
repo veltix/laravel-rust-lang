@@ -169,14 +169,24 @@ impl Catalog {
             .collect()
     }
 
-    /// The text entries of `locale` whose keys start with `prefix`, with the prefix removed.
-    pub(crate) fn texts_under<'a>(&'a self, locale: &str, prefix: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
+    /// The entries of `locale` whose keys start with `prefix`, with the prefix removed.
+    pub(crate) fn entries_under<'a>(
+        &'a self,
+        locale: &str,
+        prefix: &'a str,
+    ) -> impl Iterator<Item = (&'a str, &'a Entry)> {
         self.locales
             .get(locale)
             .into_iter()
             .flatten()
-            .filter_map(move |(key, entry)| match entry {
-                Entry::Text(text) => Some((key.strip_prefix(prefix)?, text.as_str())),
+            .filter_map(move |(key, entry)| Some((key.strip_prefix(prefix)?, entry)))
+    }
+
+    /// The text entries of `locale` whose keys start with `prefix`, with the prefix removed.
+    pub(crate) fn texts_under<'a>(&'a self, locale: &str, prefix: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
+        self.entries_under(locale, prefix)
+            .filter_map(|(key, entry)| match entry {
+                Entry::Text(text) => Some((key, text.as_str())),
                 Entry::Plural(_) => None,
             })
     }
