@@ -31,6 +31,7 @@ pub use names::native_name;
 pub use provider::LangServiceProvider;
 pub use switcher::{Alternate, alternates, hreflang, switch_locale};
 
-/// Placeholder and flattening cases `laravel-rust-lang-macros` must agree with.
+/// Placeholder and flattening cases `laravel-rust-lang-macros` must agree with. Each crate
+/// ships its own copy; `tests/shared_fixtures.rs` keeps them identical.
 #[cfg(test)]
-const SHARED_RULES: &str = include_str!("../../laravel-rust-lang-macros/tests-shared/rules.json");
+const SHARED_RULES: &str = include_str!("../tests-shared/rules.json");

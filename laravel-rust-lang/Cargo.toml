@@ -11,8 +11,18 @@ documentation = "https://docs.rs/laravel-rust-lang"
 readme = "README.md"
 keywords = ["laravel", "i18n", "localization", "translation", "web"]
 categories = ["internationalization", "web-programming"]
-# `lang/` is embedded by `lang_files!` at compile time; `skills/` is the agent skill.
-include = ["src/**", "lang/**", "skills/**", "Cargo.toml", "README.md", "LICENSE"]
+# `lang/` is embedded by `lang_files!` at compile time; `skills/` is the agent skill;
+# `tests-shared/` and `tests/fixtures/lang/` hold fixtures the unit tests embed.
+include = [
+    "src/**",
+    "lang/**",
+    "skills/**",
+    "tests-shared/**",
+    "tests/fixtures/lang/**",
+    "Cargo.toml",
+    "README.md",
+    "LICENSE",
+]
 
 [features]
 minijinja = ["laravel-rust/minijinja"]

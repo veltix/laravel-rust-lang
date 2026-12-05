@@ -3,7 +3,7 @@
 use laravel_rust_lang::format::{Entry, format};
 use serde_json::Value;
 
-const FIXTURE: &str = include_str!("../../laravel-rust-lang-macros/tests-shared/formatting.json");
+const FIXTURE: &str = include_str!("../tests-shared/formatting.json");
 
 #[test]
 fn matches_the_shared_formatting_fixture() {

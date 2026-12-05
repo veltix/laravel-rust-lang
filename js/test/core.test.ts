@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import fixture from '../../laravel-rust-lang-macros/tests-shared/formatting.json';
+import fixture from './fixtures/formatting.json';
 import { createTranslator, type Entry, type LangProps } from '../src/index';
 
 function props(messages: Record<string, Entry>, locale = 'en'): LangProps {
