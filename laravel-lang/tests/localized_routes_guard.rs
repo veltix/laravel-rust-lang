@@ -3,6 +3,7 @@
 mod support;
 
 use laravel::prelude::Params;
+use laravel::testing::prelude::*;
 use laravel_lang::routing::LocalizedRoutes;
 
 pub async fn shared_handler() -> &'static str {
@@ -93,4 +94,52 @@ async fn placeholder_shapes_boot() {
 
 pub async fn escaped() -> &'static str {
     "escaped"
+}
+
+pub async fn account_products(Params(account): Params<String>) -> String {
+    account
+}
+
+#[laravel::test]
+async fn localized_inside_parameterised_domain_boots_and_serves() {
+    let app = support::configure()
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.domain("{account}.example.com").group(|route| {
+                    route.localized(|route| {
+                        route.get("/products", account_products);
+                    });
+                });
+            });
+        })
+        .create();
+
+    app.boot().await.unwrap();
+    app.get("http://acme.example.com/tooted")
+        .await
+        .assert_ok()
+        .assert_see("acme");
+    app.get("http://acme.example.com/en/products")
+        .await
+        .assert_ok()
+        .assert_see("acme");
+}
+
+#[laravel::test]
+async fn localized_inside_prefix_on_a_parameterised_domain_fails_boot() {
+    let app = support::configure()
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.domain("{account}.example.com").prefix("/admin").group(|route| {
+                    route.localized(|route| {
+                        route.get("/products", account_products);
+                    });
+                });
+            });
+        })
+        .create();
+
+    let error = format!("{:#}", app.boot().await.unwrap_err());
+
+    assert!(error.contains("can't be used inside a prefix group"), "{error}");
 }

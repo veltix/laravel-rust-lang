@@ -158,7 +158,7 @@ pub(crate) fn check(application: u64) -> Result<(), String> {
     for Recorded { name, uris, build, .. } in ours {
         for (index, (locale, uri)) in uris.iter().enumerate() {
             let (positional, expected) = filled(uri);
-            let url = build(index, &positional, &[])
+            let url = build_with_domain(&build, index, positional)
                 .map_err(|error| format!("laravel-lang: can't build the `{locale}` URL of `{name}`: {error}"))?;
             let served = percent_decode_str(&path_of(&url)).decode_utf8_lossy().into_owned();
             if served.trim_end_matches('/') != format!("{}{expected}", base.trim_end_matches('/')).trim_end_matches('/')
@@ -170,6 +170,26 @@ pub(crate) fn check(application: u64) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Most parameters a route's domain, such as `{account}.example.com`, is checked with.
+const MAX_DOMAIN_PARAMETERS: usize = 8;
+
+/// Builds a URL from the URI's `positional` values. The registry doesn't know the route's domain,
+/// whose parameters take positional values before the path's, so each try fills one more domain
+/// parameter, until the count fits. Every value is the same, so the order doesn't matter.
+fn build_with_domain(build: &Builder, index: usize, mut positional: Vec<String>) -> laravel::Result<String> {
+    let first = build(index, &positional, &[]);
+    if first.is_ok() {
+        return first;
+    }
+    for _ in 0..MAX_DOMAIN_PARAMETERS {
+        positional.push("x".to_owned());
+        if let Ok(url) = build(index, &positional, &[]) {
+            return Ok(url);
+        }
+    }
+    first
 }
 
 /// A URI with each placeholder filled in, wherever it sits in a segment: the values in order,
