@@ -1,5 +1,6 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use laravel::http::{IntoMiddleware, Method, Middleware, MiddlewareGroup, Next, Request, Response};
 use laravel::routing::{Handler, RouteHandler, Router};
@@ -11,15 +12,30 @@ use crate::config::LangConfig;
 use crate::format::Entry;
 use crate::middleware::SESSION_KEY;
 
+static APPLICATIONS: AtomicU64 = AtomicU64::new(0);
+
 thread_local! {
+    /// The application whose routes are being registered, so `check` can tell its registrations
+    /// from those of other applications in the process.
+    static APPLICATION: Cell<u64> = const { Cell::new(0) };
+
     /// The configuration routes are localized with. Route files run inside
     /// `Application::create`, on the thread that ran `LangServiceProvider::register` just
     /// before, without a request context.
     static CONFIG: RefCell<Option<LangConfig>> = const { RefCell::new(None) };
 }
 
-pub(crate) fn remember_config(config: LangConfig) {
+/// Remembers `config` for the routes of the application being created, and returns that
+/// application's number.
+pub(crate) fn remember_config(config: LangConfig) -> u64 {
     CONFIG.with_borrow_mut(|slot| *slot = Some(config));
+    let application = APPLICATIONS.fetch_add(1, Ordering::Relaxed) + 1;
+    APPLICATION.set(application);
+    application
+}
+
+pub(crate) fn application() -> u64 {
+    APPLICATION.get()
 }
 
 /// Registers routes once per locale, at translated URIs.
@@ -32,7 +48,9 @@ pub trait LocalizedRoutes {
     /// one, which follows the session's locale.
     ///
     /// Call it on a route file's top-level router: the URIs of an enclosing `prefix` group
-    /// aren't localized.
+    /// aren't localized, and the application fails to boot when a route is served elsewhere than
+    /// where `localized` registered it. Each route needs a handler of its own, which the
+    /// application also fails to boot without.
     ///
     /// ```no_run
     /// use laravel::routing::Router;

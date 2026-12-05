@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use laravel::config::{Config, Env};
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
@@ -9,13 +11,19 @@ use crate::switcher::{hreflang, switch_locale};
 
 pub struct LangServiceProvider {
     files: LangFiles,
+    /// The application this provider registered, which tells its localized routes from those of
+    /// other applications in the process.
+    application: AtomicU64,
 }
 
 impl LangServiceProvider {
     /// `files` are the application's own language files, from `lang_files!("lang")`.
     #[must_use]
     pub const fn new(files: LangFiles) -> Self {
-        Self { files }
+        Self {
+            files,
+            application: AtomicU64::new(0),
+        }
     }
 }
 
@@ -27,7 +35,8 @@ impl ServiceProvider for LangServiceProvider {
     fn register(&self, app: &mut Registrar) {
         catalog::set_app_files(self.files);
         if let Some(config) = app.config().get::<LangConfig>() {
-            crate::routing::remember_config(config.clone());
+            self.application
+                .store(crate::routing::remember_config(config.clone()), Ordering::Relaxed);
         }
         #[cfg(feature = "minijinja")]
         app.views().minijinja(crate::frontend::register);
@@ -45,6 +54,8 @@ impl ServiceProvider for LangServiceProvider {
             .section::<LangConfig>()
             .validate()
             .map_err(|message| laravel::abort_with(500, message))?;
-        catalog::validate().map_err(|message| laravel::abort_with(500, message))
+        catalog::validate().map_err(|message| laravel::abort_with(500, message))?;
+        crate::routing::check(self.application.load(Ordering::Relaxed))
+            .map_err(|message| laravel::abort_with(500, message))
     }
 }

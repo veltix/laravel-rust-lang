@@ -64,6 +64,19 @@ struct Localized {
 struct Registry {
     handlers: HashMap<TypeId, Localized>,
     patterns: HashMap<String, (TypeId, LocaleMatch)>,
+    /// Every registration with the application that made it, which `handlers` and `patterns`
+    /// don't keep when several applications share the process, as tests do.
+    registrations: Vec<Recorded>,
+}
+
+#[derive(Clone)]
+struct Recorded {
+    application: u64,
+    handler: TypeId,
+    name: &'static str,
+    canonical: String,
+    uris: Vec<(String, String)>,
+    build: Builder,
 }
 
 static REGISTRY: LazyLock<RwLock<Registry>> = LazyLock::new(RwLock::default);
@@ -82,6 +95,14 @@ pub(crate) fn record(
     build: Builder,
 ) {
     let mut registry = REGISTRY.write().unwrap_or_else(PoisonError::into_inner);
+    registry.registrations.push(Recorded {
+        application: crate::routing::localized::application(),
+        handler,
+        name,
+        canonical: canonical.to_owned(),
+        uris: uris.clone(),
+        build: Arc::clone(&build),
+    });
     for (locale, uri) in &uris {
         let found = if uri == canonical {
             LocaleMatch::Shared(locale.clone())
@@ -100,6 +121,79 @@ pub(crate) fn record(
         uris,
         build,
     });
+}
+
+/// Checks the localized routes that `application` registered against the routes the framework
+/// serves.
+///
+/// # Errors
+///
+/// Names a handler that two localized routes share, since a handler has one set of URLs, and a
+/// localized route that an enclosing `prefix` group moved off its URI.
+pub(crate) fn check(application: u64) -> Result<(), String> {
+    let ours: Vec<Recorded> = read(|registry| {
+        let mut seen: Vec<&Recorded> = Vec::new();
+        let mut ours = Vec::new();
+        for found in registry
+            .registrations
+            .iter()
+            .filter(|found| found.application == application)
+        {
+            match seen.iter().find(|before| before.handler == found.handler) {
+                Some(before) if before.canonical != found.canonical => {
+                    return Err(format!(
+                        "laravel-lang: `{}` is the handler of two localized routes, `{}` and `{}`: give each route its own handler function",
+                        found.name, before.canonical, found.canonical
+                    ));
+                }
+                Some(_) => continue,
+                None => seen.push(found),
+            }
+            ours.push(found.clone());
+        }
+        Ok(ours)
+    })?;
+
+    let base = path_of(&laravel::url::to("/"));
+    for Recorded { name, uris, build, .. } in ours {
+        for (index, (locale, uri)) in uris.iter().enumerate() {
+            let (positional, expected) = filled(uri);
+            let url = build(index, &positional, &[])
+                .map_err(|error| format!("laravel-lang: can't build the `{locale}` URL of `{name}`: {error}"))?;
+            let served = percent_decode_str(&path_of(&url)).decode_utf8_lossy().into_owned();
+            if served.trim_end_matches('/') != format!("{}{expected}", base.trim_end_matches('/')).trim_end_matches('/')
+            {
+                return Err(format!(
+                    "laravel-lang: localized() can't be used inside a prefix group: `{name}` was registered at `{uri}` but is served at `{served}`"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A URI with each placeholder filled in: the values in order, and the resulting path.
+fn filled(uri: &str) -> (Vec<String>, String) {
+    let mut values = Vec::new();
+    let path: Vec<&str> = uri
+        .split('/')
+        .map(|part| {
+            if part.starts_with('{') {
+                values.push("x".to_owned());
+                "x"
+            } else {
+                part
+            }
+        })
+        .collect();
+    (values, path.join("/"))
+}
+
+/// The path of an absolute URL, without its query or fragment.
+fn path_of(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let path = rest.find('/').map_or("", |start| &rest[start..]);
+    path.split(['?', '#']).next().unwrap_or_default().to_owned()
 }
 
 /// The localized handler a template's `route("..")` name means, by the framework's naming rule:
