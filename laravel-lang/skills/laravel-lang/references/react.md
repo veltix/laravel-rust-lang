@@ -12,7 +12,7 @@ Needs `laravel_lang::inertia_props(request)` in the app's `HandleInertiaRequests
 
 ## Rules every switcher follows
 
-- Plain `<a href>`, never Inertia's `<Link>` or `router.visit`. Switching must be a full page load: it re-renders the root view (`<html lang>`, `hreflang` links), renders every prop in the new language, and keeps old-language pages out of Inertia's history and prefetch caches. A switch endpoint link also writes the session, so prefetching it would change the language without a click.
+- Plain `<a href>`, never Inertia's `<Link>` or `router.visit`. Switching must be a full page load: it re-renders the root view (`<html lang>`, `hreflang` links), renders every prop in the new language, and keeps old-language pages out of Inertia's history and prefetch caches. A switch endpoint link also writes the session, so if Inertia prefetching were enabled for it, merely hovering would change the language.
 - No `rel="noreferrer"`: the switch endpoint returns to the page in the `Referer` header.
 - `hrefLang` and `lang` on each link: each name is written in its own language, so screen readers pronounce it correctly.
 - `aria-current="page"` on the current language, which also gets a visual difference besides color.

@@ -65,6 +65,7 @@ has('messages.welcome'); // true
 - `count` must be an integer: the Rust side takes an `i64`, so non-integers have no equivalent. A count whose category has no form uses `other`; with no `other` either, the key is returned.
 - A plural entry that formats to an empty string returns the key, as in Rust; a plain empty string stays empty.
 - Placeholder names match the longest supplied name first, and replaced text isn't scanned again.
+- `has(key)` is true for any key in `messages`, which the server has already merged with the fallback locale. Rust's `laravel_lang::has` only looks in the current locale.
 
 Without a framework, build one from the prop yourself:
 
@@ -140,7 +141,7 @@ createApp({ render: () => h(App, props) })
 
 ## Language switchers
 
-`alternates` lists one entry per locale, in the server's `LANG_LOCALES` order. Render each as a plain `<a href>`, not Inertia's `<Link>`: switching must be a full page load so the server renders the root view (`<html lang>`, `hreflang` links) and every prop in the new language, and so a `/locale/{locale}` link, which writes the session, isn't prefetched.
+`alternates` lists one entry per locale, in the server's `LANG_LOCALES` order. Render each as a plain `<a href>`, not Inertia's `<Link>`: switching must be a full page load so the server renders the root view (`<html lang>`, `hreflang` links) and every prop in the new language, and so a `/locale/{locale}` link, which writes the session, can never be prefetched by a hover.
 
 ```tsx
 import { useLang } from 'laravel-lang/react';

@@ -4,13 +4,16 @@ use laravel::http::{Next, Request, Response, StatusCode, middleware};
 
 /// The message of a policy denial that gives none, which the framework words in English.
 const UNAUTHORIZED: &str = "This action is unauthorized.";
-const KEY: &str = "laravel_lang::auth.unauthorized";
+/// The application's own key (what `lang:publish` writes) first, then the package's, which
+/// `lang/vendor/laravel_lang/{locale}/auth.json` overrides.
+const KEYS: [&str; 2] = ["auth.unauthorized", "laravel_lang::auth.unauthorized"];
 /// Largest error response worth reading. Error pages are far smaller.
 const LIMIT: usize = 64 * 1024;
 
 /// Swaps the framework's English denial message in a `403` response, whether JSON, an error page
-/// or an Inertia error page, for the locale's `laravel_lang::auth.unauthorized`. The framework
-/// builds the message inside a private error type, so an `errors().render` hook can't match it.
+/// or an Inertia error page, for the locale's `auth.unauthorized`, else the package's
+/// `laravel_lang::auth.unauthorized`. The framework builds the message inside a private error
+/// type, so an `errors().render` hook can't match it.
 #[middleware]
 pub(crate) async fn translate_unauthorized(request: Request, next: Next) -> Response {
     let response = next.run(request).await;
@@ -35,10 +38,8 @@ pub(crate) async fn translate_unauthorized(request: Request, next: Next) -> Resp
 
 /// The current locale's text, unless it is the framework's own or can't sit in JSON or HTML as is.
 fn translated() -> Option<String> {
-    if !crate::has(KEY) {
-        return None;
-    }
-    let text = crate::get(KEY, &[]);
+    let key = KEYS.into_iter().find(|key| crate::has(key))?;
+    let text = crate::get(key, &[]);
     let safe = !text.is_empty() && text != UNAUTHORIZED && !text.contains(['<', '>', '&', '"', '\\']);
     safe.then_some(text)
 }

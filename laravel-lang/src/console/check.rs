@@ -63,7 +63,7 @@ impl Report {
 struct Usage {
     /// Keys the frontend and templates pass literally, with the first file using each.
     literal: BTreeMap<String, String>,
-    /// Keys only Rust code uses; those are compile-checked.
+    /// Keys Rust code uses: `t!` keys are compile-checked, `get`/`choice`/`has` keys only count as used.
     rust: BTreeSet<String>,
     /// Leading text of `` t(`prefix.${x}`) `` calls: every key under it counts as used.
     prefixes: BTreeSet<String>,
@@ -83,12 +83,13 @@ fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a valid pattern")
 }
 
-static FRONTEND_CALL: LazyLock<Regex> =
-    LazyLock::new(|| regex(r#"(?:^|[^\w$])(?:\$t|t|choice)\(\s*(?:'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`\\]*)`)\s*(\S?)"#));
+static FRONTEND_CALL: LazyLock<Regex> = LazyLock::new(|| {
+    regex(r#"(?:^|[^\w$])(?:\$t|\$choice|t|choice)\(\s*(?:'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`\\]*)`)\s*(\S?)"#)
+});
 static TEMPLATE_CALL: LazyLock<Regex> =
     LazyLock::new(|| regex(r#"(?:^|[^\w$])t\(\s*(?:'([^'\\\n]*)'|"([^"\\\n]*)")\s*(\S?)"#));
 static RUST_CALL: LazyLock<Regex> =
-    LazyLock::new(|| regex(r#"(?:(?:^|[^\w])t!|\blang::(?:get|choice|has))\s*\(\s*"([^"\\\n]*)""#));
+    LazyLock::new(|| regex(r#"(?:(?:^|[^\w])t!|(?:\blaravel_lang|\blang)::(?:get|choice|has))\s*\(\s*"([^"\\\n]*)""#));
 static LANG_IMPORT: LazyLock<Regex> = LazyLock::new(|| regex(r"use\s+laravel_lang::[^;]*;"));
 
 fn scan(root: &Path) -> Usage {

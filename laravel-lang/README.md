@@ -290,7 +290,7 @@ Switcher links must be plain `<a href>` links, not Inertia's `<Link>` or `router
 - the root view renders again, which updates `<html lang>`, the `hreflang` links and the server-rendered `<head>`;
 - every prop is rendered in the new language, not only those Inertia would reload;
 - pages in the old language don't linger in Inertia's history and prefetch caches;
-- a `/locale/{locale}` link writes the session, so Inertia prefetching it on hover would switch the language without a click.
+- a `/locale/{locale}` link writes the session, so if Inertia prefetching were enabled for it, merely hovering would switch the language.
 
 Complete, accessible switchers (inline links and a dropdown) for each frontend are in `skills/laravel-lang/references/`: `react.md`, `vue.md`, `svelte.md` and `minijinja.md`.
 
@@ -338,7 +338,7 @@ Each locale's `lang/{locale}/validation.json`:
 ```
 
 - **Rule keys** are the framework's rule names (`required`, `email`, `min_length`, `between`, `after`, ...) plus `invalid` for the generic "The :attribute field is invalid.". The package's `lang/en/validation.json` lists every one. Templates use the framework's placeholders: `:attribute`, `:Attribute`, `:min`, `:max`, `:value`, `:values`, `:other`, `:date`, `:format`, `:digits`, `:decimal`, `:index`, `:position`.
-- **`attributes`** are field labels, filling `:attribute` (and `:other` / `:date` when those name another field). Keys are field paths: `email`, `address.city`. A `*` matches one path segment, so `items.*` labels `items.3` and `rooms.*.name` labels `rooms.0.name`; the most specific pattern wins. Labels may use `:index` (from 0) and `:position` (from 1) of the list item. A field without a label keeps the framework's English label inside the translated sentence.
+- **`attributes`** are field labels, filling `:attribute` (and `:other` / `:date` when those name another field). Keys are field paths: `email`, `address.city`. A `*` matches one path segment, so `items.*` labels `items.3` and `rooms.*.name` labels `rooms.0.name`; the most specific pattern wins. Labels may use `:index` (from 0) and `:position` (from 1) of the list item. A field without a label keeps the framework's English label inside the translated sentence. Field names inside lists aren't labelled either: `:values` of `required_with`, `required_with_all`, `required_without`, `required_without_all`, `present_with` and similar rules, and a `:other` that lists several fields (as `prohibits` does), keep the framework's English names.
 - **`custom`** holds messages for `.message(..)` on a rule. When a custom message is a translation key that exists, it is translated, with `:attribute`, `:index` and `:position` filled:
 
   ```rust
@@ -351,24 +351,28 @@ Each locale's `lang/{locale}/validation.json`:
 
 Each key is looked up in the application's `lang/{locale}/validation.json` first, then in the package's own file for that locale (which `lang/vendor/laravel_lang/{locale}/validation.json` can override key by key). There is no fallback to another locale: a rule the locale doesn't word keeps the framework's English message.
 
-A new locale therefore needs every rule template in its app file. Start from the package's English: `laravel lang:publish` writes it to `lang/en/validation.json` (and the Estonian to `lang/et/validation.json`), and `laravel lang:add de` then copies the English files to `lang/de/` for translation.
+A new locale therefore shows English validation messages until its `lang/{locale}/validation.json` has every rule template. Start from the package's English: `laravel lang:publish` writes it to `lang/en/validation.json` (and the Estonian to `lang/et/validation.json`); `laravel lang:add de` then copies the English files to `lang/de/` for translation (or copy `lang/en/validation.json` to `lang/de/validation.json` yourself if the locale already exists).
 
 ### Behavior worth knowing
 
-- When the current locale words every message exactly as the framework does (the package's English with no `validation.*` keys in the application), the renderer steps aside and the framework's response is returned byte for byte.
+- When the current locale words every message exactly as the framework does (the package's English with no `validation.*` keys in the application), the renderer steps aside and the framework's response is returned byte for byte. A `lang/en/validation.json` in the application, including the one `lang:publish` writes, adds `validation.*` keys, so English then goes through the renderer: the same wording, but no longer the framework's own response byte for byte. Delete `lang/en/validation.json` if byte-identity matters, for example to snapshot tests.
 - API routes (no session) pick the language from `Accept-Language`, so a client sending `Accept-Language: et` gets Estonian JSON errors.
 - The package recognizes the framework's English messages to translate them. Messages longer than 4 KB aren't examined and are left as they are.
 - A renderer the application registers for `InvalidInput` itself takes precedence over the package's.
 
 ## Authorization messages
 
-A `403` whose body contains the framework's "This action is unauthorized." (JSON, an error page or an Inertia error page) gets the current locale's `laravel_lang::auth.unauthorized` instead. Change the wording in `lang/vendor/laravel_lang/{locale}/auth.json`:
+A `403` whose body contains the framework's "This action is unauthorized." (JSON, an error page or an Inertia error page) gets the current locale's translation instead. It is looked up, first match wins, in:
+
+1. the application's `lang/{locale}/auth.json` key `unauthorized` (what `lang:publish` writes);
+2. `lang/vendor/laravel_lang/{locale}/auth.json`, the override of the package's key;
+3. the package's own `auth.json` (`en` and `et`).
 
 ```json
 { "unauthorized": "Teil pole selleks toiminguks õigust." }
 ```
 
-A translation containing `<`, `>`, `&`, `"` or `\` is ignored, so the text is safe in both JSON and HTML.
+A text equal to the English original leaves the response untouched. A translation containing `<`, `>`, `&`, `"` or `\` is ignored, so the text is safe in both JSON and HTML.
 
 ## Commands
 
@@ -386,7 +390,7 @@ Copies the source locale's files (`lang/en.json`, `lang/en/**/*.json`, except `v
 laravel lang:publish [--force]
 ```
 
-Copies the package's language files (`validation.json` and `auth.json` in `en` and `et`) into `lang/en/` and `lang/et/`, skipping existing files unless `--force`. The published `validation.json` files are read as the application's own. The authorization message is only read from the package's namespace, so override it in `lang/vendor/laravel_lang/{locale}/auth.json`, not in the published `auth.json`.
+Copies the package's language files (`validation.json` and `auth.json` in `en` and `et`) into `lang/en/` and `lang/et/`, skipping existing files unless `--force`. The published files are read as the application's own: edit `lang/{locale}/auth.json` to change the 403 message, and `validation.json` to change validation wording. Publishing `lang/en/validation.json` means English validation errors are no longer the framework's response byte for byte (see [Validation messages](#behavior-worth-knowing)).
 
 ### `lang:check`
 
@@ -398,10 +402,10 @@ Run it in CI. It exits with `1` when it finds errors:
 
 - language files that aren't valid JSON;
 - configured locales without language files, or a source locale without any;
-- keys used in `src/` or `resources/` but missing from the source locale: `t('..')`, `$t('..')` and `choice('..')` in `.ts`, `.tsx`, `.js`, `.jsx`, `.vue` and `.svelte` files, and `t('..')` in `resources/views/**/*.html`;
+- keys used in `src/` or `resources/` but missing from the source locale: `t('..')`, `choice('..')`, `$t('..')`, `$choice('..')` and method calls such as `lang.t('..')` or `$lang.choice('..')` in `.ts`, `.tsx`, `.js`, `.jsx`, `.vue` and `.svelte` files, and `t('..')` in `resources/views/**/*.html`;
 - translations whose placeholders differ from the source locale's.
 
-It warns, exiting with `0`, about keys missing in a locale and Rust files that use `route!` or `redirect!` without importing them from `laravel_lang`. `--unused` lists source keys nothing references (`validation`, `routes` and `auth` files count as used; a template-literal call such as `` t(`status.${name}`) `` counts every key under `status.`). `--locales` replaces `LANG_LOCALES`, which is otherwise read from the environment or `.env`.
+It warns, exiting with `0`, about keys missing in a locale and Rust files that use `route!` or `redirect!` without importing them from `laravel_lang`. `--unused` lists source keys nothing references (`validation`, `routes` and `auth` files count as used; a template-literal call such as `` t(`status.${name}`) `` counts every key under `status.`). In Rust, `t!("..")`, `laravel_lang::get/choice/has("..")` and `lang::get/choice/has("..")` count as usage. A bare `get("..")` brought in with `use laravel_lang::get` isn't detected (the name is too common to match safely), so its key is listed as unused; call it with a path instead. `--locales` replaces `LANG_LOCALES`, which is otherwise read from the environment or `.env`. CI runners usually have no `.env`, so pass `--locales et,en` (or set `LANG_LOCALES`) there; without either, the configured-locale checks are skipped.
 
 All three commands take `--path <application root>` (default `.`).
 

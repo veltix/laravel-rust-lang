@@ -97,7 +97,7 @@ async fn the_command_fails_on_errors(app: Application) {
 #[laravel::test(app = support::create)]
 async fn the_command_succeeds_on_a_clean_app(app: Application) {
     let path = fixture("clean").display().to_string();
-    app.command(&format!("lang:check --path {path}"))
+    app.command(&format!("lang:check --path {path} --locales en,et"))
         .await
         .assert_successful();
 }
@@ -162,4 +162,31 @@ fn plural_and_text_entries_compare_by_placeholders() {
     .unwrap();
     std::fs::write(root.path().join("lang/et.json"), r#"{"n": "c :count"}"#).unwrap();
     assert!(check(root.path(), &[]).unwrap().errors.is_empty());
+}
+
+#[test]
+fn svelte_stores_and_rust_runtime_calls_count_as_usage() {
+    let root = tempfile::tempdir().unwrap();
+    let write = |file: &str, contents: &str| {
+        let file = root.path().join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, contents).unwrap();
+    };
+    write("Cargo.toml", "[package]\nname = \"demo\"\n");
+    write(
+        "lang/en.json",
+        r#"{"store": "x", "lang store": "x", "lang choice": "x", "full path": "x", "module path": "x", "unused": "x"}"#,
+    );
+    write(
+        "resources/js/Menu.svelte",
+        "{$choice('store', 2)} {$lang.t('lang store')} {$lang.choice('lang choice', 1)} {$choice('svelte.missing', 1)}",
+    );
+    write(
+        "src/mail.rs",
+        "let a = laravel_lang::get(\"full path\", &[]);\nlet b = lang::has(\"module path\");",
+    );
+
+    let report = check(root.path(), &[]).unwrap();
+    assert_eq!(report.unused, ["unused"]);
+    assert!(has(&report.errors, "svelte.missing"), "{:?}", report.errors);
 }
