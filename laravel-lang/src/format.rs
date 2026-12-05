@@ -28,7 +28,11 @@ pub fn format(entry: &Entry, locale: &str, params: &[(&str, String)], count: Opt
     };
 
     let count_param = count.map(|n| ("count", n.to_string()));
-    let mut candidates: Vec<(&str, &str)> = params.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut candidates: Vec<(&str, &str)> = params
+        .iter()
+        .filter(|(k, _)| !k.is_empty())
+        .map(|(k, v)| (*k, v.as_str()))
+        .collect();
     if let Some((name, value)) = &count_param
         && !params.iter().any(|(k, _)| k.eq_ignore_ascii_case(name))
     {
@@ -209,6 +213,11 @@ mod tests {
     fn unknown_locale_uses_other() {
         let e = plural(&[("one", "one"), ("other", "other")]);
         assert_eq!(format(&e, "not a locale!", &[], Some(1)), "other");
+    }
+
+    #[test]
+    fn empty_param_name_is_ignored() {
+        assert_eq!(format(&text("a :b :"), "en", &[p("", "x")], None), "a :b :");
     }
 
     #[test]

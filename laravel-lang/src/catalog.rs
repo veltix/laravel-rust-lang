@@ -1,10 +1,8 @@
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock};
 
-use laravel::context::Context;
 use serde_json::Value;
 
-use crate::config::LangConfig;
 use crate::format::Entry;
 
 const PLURAL_CATEGORIES: [&str; 6] = ["zero", "one", "two", "few", "many", "other"];
@@ -48,11 +46,17 @@ pub(crate) fn validate() -> Result<(), String> {
 }
 
 fn catalog() -> &'static Catalog {
+    // Before the provider registers there is nothing to load, and caching that would hide the files later.
+    static EMPTY: LazyLock<Catalog> = LazyLock::new(Catalog::default);
+    if APP_FILES.get().is_none() {
+        return CATALOG.get().unwrap_or(&EMPTY);
+    }
     CATALOG.get_or_init(|| assemble().unwrap_or_default())
 }
 
 /// Finds `key` in `locale`, then in the configured fallback locale, and
-/// returns the entry with the locale it came from. Never panics.
+/// returns the entry with the locale it came from. Outside the application, or
+/// without `LangServiceProvider`, only `locale` is tried. Never panics.
 #[doc(hidden)]
 #[must_use]
 pub fn resolve(key: &str, locale: &str) -> Option<(&'static Entry, &'static str)> {
@@ -68,8 +72,7 @@ pub fn resolve(key: &str, locale: &str) -> Option<(&'static Entry, &'static str)
 }
 
 fn fallback_locale() -> Option<String> {
-    Context::current()?;
-    Some(laravel::config().section::<LangConfig>().fallback_locale.clone())
+    crate::locale::with_config(|config| config.fallback_locale.clone())
 }
 
 #[derive(Debug, Default)]
