@@ -26,16 +26,21 @@ pub fn add_namespace(namespace: &'static str, files: LangFiles) {
     }
 }
 
+/// The packages' language files registered so far, by namespace.
+pub(crate) fn namespaces() -> Vec<(&'static str, LangFiles)> {
+    NAMESPACES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
 pub(crate) fn set_app_files(files: LangFiles) {
     let _ = APP_FILES.set(files);
 }
 
 fn assemble() -> Result<Catalog, String> {
     let app = APP_FILES.get().copied().unwrap_or(LangFiles(&[]));
-    let namespaces = NAMESPACES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone();
+    let namespaces = namespaces();
     let namespaces: Vec<(&str, &LangFiles)> = namespaces.iter().map(|(ns, files)| (*ns, files)).collect();
     Catalog::from_files(&app, &namespaces)
 }

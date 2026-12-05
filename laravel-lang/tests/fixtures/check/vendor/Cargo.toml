@@ -1,0 +1,6 @@
+[package]
+name = "demo"
+
+[package.metadata.lang]
+source_locale = "en"
+lang_dir = "lang"

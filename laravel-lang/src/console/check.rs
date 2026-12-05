@@ -7,7 +7,7 @@ use laravel::console::{Console, command};
 use regex::Regex;
 
 use super::{json_files, project};
-use crate::catalog::parse_file;
+use crate::catalog::{self, LangFiles, parse_file};
 use crate::format::{Entry, placeholders};
 
 const LIST_LIMIT: usize = 20;
@@ -92,6 +92,21 @@ static RUST_CALL: LazyLock<Regex> =
     LazyLock::new(|| regex(r#"(?:(?:^|[^\w])t!|(?:\blaravel_lang|\blang)::(?:get|choice|has))\s*\(\s*"([^"\\\n]*)""#));
 static LANG_IMPORT: LazyLock<Regex> = LazyLock::new(|| regex(r"use\s+laravel_lang::[^;]*;"));
 
+/// `route!` or `redirect!`: a call of it, and its name as a word in an import.
+struct UrlMacro {
+    name: &'static str,
+    call: Regex,
+    word: Regex,
+}
+
+static URL_MACROS: LazyLock<[UrlMacro; 2]> = LazyLock::new(|| {
+    ["route", "redirect"].map(|name| UrlMacro {
+        name,
+        call: regex(&format!(r"(?:^|[^\w:]){name}!\s*\(")),
+        word: regex(&format!(r"\b{name}\b")),
+    })
+});
+
 fn scan(root: &Path) -> Usage {
     let mut usage = Usage::default();
     let mut files = Vec::new();
@@ -99,34 +114,40 @@ fn scan(root: &Path) -> Usage {
         walk(root, &root.join(dir), &mut files);
     }
     for file in files {
-        let Ok(text) = fs::read_to_string(&file) else { continue };
         let relative = file.strip_prefix(root).unwrap_or(&file).display().to_string();
         let extension = file.extension().and_then(|e| e.to_str()).unwrap_or_default();
-        match extension {
-            "rs" => scan_rust(&relative, &text, &mut usage),
+        let scanner: fn(&str, &str, &mut Usage) = match extension {
+            "rs" => scan_rust,
             "html" if relative.starts_with("resources/views") => {
-                scan_calls(&TEMPLATE_CALL, &relative, &text, &mut usage);
+                |file, text, usage| scan_calls(&TEMPLATE_CALL, file, text, usage)
             }
             ext if FRONTEND_EXTENSIONS.contains(&ext) => {
-                scan_calls(&FRONTEND_CALL, &relative, &text, &mut usage);
+                |file, text, usage| scan_calls(&FRONTEND_CALL, file, text, usage)
             }
-            _ => {}
+            _ => continue,
+        };
+        if let Ok(text) = fs::read_to_string(&file) {
+            scanner(&relative, &text, &mut usage);
         }
     }
     usage
 }
 
+/// Collects the files under `dir`. Symlinks aren't followed, so a link back up the tree can't loop.
 fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
-    let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    for path in paths {
+    let mut entries: Vec<_> = entries
+        .flatten()
+        .filter_map(|entry| Some((entry.path(), entry.file_type().ok()?)))
+        .collect();
+    entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+    for (path, file_type) in entries {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-        if path.is_dir() {
+        if file_type.is_dir() {
             if !SKIPPED_DIRS.contains(&name) && path != root.join("public/build") {
                 walk(root, &path, out);
             }
-        } else {
+        } else if file_type.is_file() {
             out.push(path);
         }
     }
@@ -158,15 +179,15 @@ fn scan_rust(file: &str, text: &str, usage: &mut Usage) {
         return;
     }
     let imports: Vec<&str> = LANG_IMPORT.find_iter(text).map(|m| m.as_str()).collect();
-    let imported = |name: &str| {
-        let word = regex(&format!(r"\b{name}\b"));
-        imports
-            .iter()
-            .any(|import| word.is_match(import) || import.contains('*'))
-    };
-    let unimported: Vec<&str> = ["route", "redirect"]
-        .into_iter()
-        .filter(|name| regex(&format!(r"(?:^|[^\w:]){name}!\s*\(")).is_match(text) && !imported(name))
+    let unimported: Vec<&str> = URL_MACROS
+        .iter()
+        .filter(|url_macro| {
+            url_macro.call.is_match(text)
+                && !imports
+                    .iter()
+                    .any(|import| url_macro.word.is_match(import) || import.contains('*'))
+        })
+        .map(|url_macro| url_macro.name)
         .collect();
     if !unimported.is_empty() {
         let macros = unimported
@@ -298,6 +319,7 @@ pub fn check(root: &Path, configured: &[String]) -> Result<Report, String> {
         "Routes without the localized macros".into(),
         usage.unlocalized_routes.clone(),
     );
+    check_vendor_overrides(&project.lang_dir, source, &mut report);
 
     report.unused = source_entries
         .keys()
@@ -305,6 +327,76 @@ pub fn check(root: &Path, configured: &[String]) -> Result<Report, String> {
         .cloned()
         .collect();
     Ok(report)
+}
+
+/// Checks the application's overrides in `lang/vendor/{namespace}/` of the packages registered in
+/// this process against the package's own files: each key needs to be one the package has, with
+/// the placeholders of the package's entry in that locale, else in the source locale.
+fn check_vendor_overrides(lang_dir: &Path, source: &str, report: &mut Report) {
+    let mut invalid = Vec::new();
+    let mut unknown = Vec::new();
+    let mut differing = Vec::new();
+    for (namespace, files) in catalog::namespaces() {
+        let dir = lang_dir.join("vendor").join(namespace);
+        let mut overrides = Vec::new();
+        if !dir.is_dir() || json_files(&dir, "", &mut overrides).is_err() {
+            continue;
+        }
+        let package = package_entries(namespace, files);
+        for file in overrides {
+            let Ok(contents) = fs::read_to_string(dir.join(&file)) else {
+                continue;
+            };
+            let parsed = match parse_file(&file, &contents, Some(namespace)) {
+                Ok(parsed) => parsed,
+                Err(message) => {
+                    invalid.push(format!("vendor/{namespace}/{message}"));
+                    continue;
+                }
+            };
+            let original = |key: &str| {
+                package
+                    .get(&parsed.locale)
+                    .and_then(|entries| entries.get(key))
+                    .or_else(|| package.get(source)?.get(key))
+            };
+            let mut keys: Vec<&String> = parsed.entries.keys().collect();
+            keys.sort();
+            for key in keys {
+                let Some(original) = original(key) else {
+                    unknown.push(format!("`{key}` (vendor/{namespace}/{file})"));
+                    continue;
+                };
+                let expected = entry_placeholders(original);
+                let found = entry_placeholders(&parsed.entries[key]);
+                if expected != found {
+                    differing.push(format!(
+                        "`{key}`: the package has {}, `{}` has {}",
+                        format_placeholders(&expected),
+                        parsed.locale,
+                        format_placeholders(&found)
+                    ));
+                }
+            }
+        }
+    }
+    report.error("Invalid package overrides".into(), invalid);
+    report.warning("Package overrides of keys the package doesn't have".into(), unknown);
+    report.warning(
+        "Package overrides with placeholders differing from the package".into(),
+        differing,
+    );
+}
+
+/// A package's embedded files, flattened by locale. Files that don't parse fail at boot instead.
+fn package_entries(namespace: &str, files: LangFiles) -> BTreeMap<String, Entries> {
+    let mut locales: BTreeMap<String, Entries> = BTreeMap::new();
+    for (path, contents) in files.0 {
+        if let Ok(parsed) = parse_file(path, contents, Some(namespace)) {
+            locales.entry(parsed.locale).or_default().extend(parsed.entries);
+        }
+    }
+    locales
 }
 
 fn is_used(key: &str, usage: &Usage) -> bool {

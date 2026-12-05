@@ -83,6 +83,31 @@ fn route_macros_without_the_localized_import_warn() {
     assert!(!has(&clean.warnings, "handlers.rs"));
 }
 
+#[test]
+fn package_overrides_are_checked_against_the_package() {
+    laravel_lang::add_namespace(
+        "greeter",
+        laravel_lang::lang_files!("tests/fixtures/check/vendor-package"),
+    );
+    let report = check(&fixture("vendor"), &[]).unwrap();
+
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    let warnings = items(&report.warnings);
+    assert!(
+        warnings.contains(&"`greeter::greetings.hello`: the package has :name, `et` has :nimi"),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings.contains(&"`greeter::greetings.bye`: the package has none, `et` has :name"),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings.contains(&"`greeter::greetings.extra` (vendor/greeter/et/greetings.json)"),
+        "{warnings:?}"
+    );
+    assert_eq!(warnings.len(), 3, "{warnings:?}");
+}
+
 #[laravel::test(app = support::create)]
 async fn the_command_fails_on_errors(app: Application) {
     let path = fixture("broken").display().to_string();
@@ -189,4 +214,26 @@ fn svelte_stores_and_rust_runtime_calls_count_as_usage() {
     let report = check(root.path(), &[]).unwrap();
     assert_eq!(report.unused, ["unused"]);
     assert!(has(&report.errors, "svelte.missing"), "{:?}", report.errors);
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_directories_are_not_followed() {
+    let root = tempfile::tempdir().unwrap();
+    let write = |file: &str, contents: &str| {
+        let file = root.path().join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, contents).unwrap();
+    };
+    write("Cargo.toml", "[package]\nname = \"demo\"\n");
+    write("lang/en.json", r#"{"Used": "y"}"#);
+    write("resources/js/app.ts", "t('Used')");
+    write("elsewhere/app.ts", "t('Linked')");
+    std::os::unix::fs::symlink(root.path().join("resources"), root.path().join("resources/js/loop")).unwrap();
+    std::os::unix::fs::symlink(root.path().join("elsewhere"), root.path().join("resources/linked")).unwrap();
+
+    let report = check(root.path(), &[]).unwrap();
+
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert!(report.unused.is_empty(), "{:?}", report.unused);
 }
