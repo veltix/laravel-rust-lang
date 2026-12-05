@@ -1,0 +1,211 @@
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+use laravel::context::Context;
+use serde_json::Value;
+
+use crate::config::LangConfig;
+use crate::format::Entry;
+
+const PLURAL_CATEGORIES: [&str; 6] = ["zero", "one", "two", "few", "many", "other"];
+
+/// Language files embedded with `lang_files!`: relative path to contents.
+#[derive(Debug, Clone, Copy)]
+pub struct LangFiles(pub &'static [(&'static str, &'static str)]);
+
+static APP_FILES: OnceLock<LangFiles> = OnceLock::new();
+static NAMESPACES: Mutex<Vec<(&'static str, LangFiles)>> = Mutex::new(Vec::new());
+static CATALOG: OnceLock<Catalog> = OnceLock::new();
+
+/// Registers a package's language files under `namespace` (`namespace::file.key`).
+/// Call from a provider's `register`; repeated calls for a namespace are ignored.
+pub fn add_namespace(namespace: &'static str, files: LangFiles) {
+    let mut namespaces = NAMESPACES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !namespaces.iter().any(|(existing, _)| *existing == namespace) {
+        namespaces.push((namespace, files));
+    }
+}
+
+pub(crate) fn set_app_files(files: LangFiles) {
+    let _ = APP_FILES.set(files);
+}
+
+fn assemble() -> Result<Catalog, String> {
+    let app = APP_FILES.get().copied().unwrap_or(LangFiles(&[]));
+    let namespaces = NAMESPACES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    let namespaces: Vec<(&str, &LangFiles)> = namespaces.iter().map(|(ns, files)| (*ns, files)).collect();
+    Catalog::from_files(&app, &namespaces)
+}
+
+/// Builds the process-wide catalog, reporting invalid files. Called from `boot`.
+pub(crate) fn validate() -> Result<(), String> {
+    let catalog = assemble()?;
+    let _ = CATALOG.set(catalog);
+    Ok(())
+}
+
+fn catalog() -> &'static Catalog {
+    CATALOG.get_or_init(|| assemble().unwrap_or_default())
+}
+
+/// Finds `key` in `locale`, then in the configured fallback locale, and
+/// returns the entry with the locale it came from. Never panics.
+#[doc(hidden)]
+#[must_use]
+pub fn resolve(key: &str, locale: &str) -> Option<(&'static Entry, &'static str)> {
+    let catalog = catalog();
+    if let Some(found) = catalog.lookup(locale, key) {
+        return Some(found);
+    }
+    let fallback = fallback_locale()?;
+    if fallback == locale {
+        return None;
+    }
+    catalog.lookup(&fallback, key)
+}
+
+fn fallback_locale() -> Option<String> {
+    Context::current()?;
+    Some(laravel::config().section::<LangConfig>().fallback_locale.clone())
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Catalog {
+    locales: HashMap<String, HashMap<String, Entry>>,
+}
+
+impl Catalog {
+    /// Package namespaces load first so the app's `vendor/{ns}/{locale}/{file}.json` overrides win key by key.
+    pub(crate) fn from_files(app: &LangFiles, namespaces: &[(&str, &LangFiles)]) -> Result<Self, String> {
+        let mut catalog = Self::default();
+        for (namespace, files) in namespaces {
+            for (path, contents) in files.0 {
+                catalog.add(path, contents, Some(namespace))?;
+            }
+        }
+        for (path, contents) in app.0 {
+            if let Some(rest) = path.strip_prefix("vendor/") {
+                let (namespace, rest) = rest
+                    .split_once('/')
+                    .ok_or_else(|| format!("{path}: unexpected vendor path"))?;
+                catalog.add(rest, contents, Some(namespace))?;
+            } else {
+                catalog.add(path, contents, None)?;
+            }
+        }
+        Ok(catalog)
+    }
+
+    /// `locale.json` is flat; `locale/file.json` is nested under `file.`.
+    fn add(&mut self, path: &str, contents: &str, namespace: Option<&str>) -> Result<(), String> {
+        let stem = path.strip_suffix(".json").unwrap_or(path);
+        let (locale, file) = match stem.split_once('/') {
+            Some((locale, file)) => (locale, Some(file.replace('/', "."))),
+            None => (stem, None),
+        };
+        let prefix = match (namespace, file) {
+            (Some(namespace), Some(file)) => format!("{namespace}::{file}."),
+            (Some(namespace), None) => format!("{namespace}::"),
+            (None, Some(file)) => format!("{file}."),
+            (None, None) => String::new(),
+        };
+
+        let value: Value = serde_json::from_str(contents)
+            .map_err(|error| format!("{path}: invalid JSON at line {}: {error}", error.line()))?;
+        let Value::Object(map) = value else {
+            return Err(format!("{path}: expected a JSON object"));
+        };
+        let entries = self.locales.entry(locale.to_owned()).or_default();
+        for (key, value) in map {
+            flatten(path, &format!("{prefix}{key}"), value, entries)?;
+        }
+        Ok(())
+    }
+
+    fn lookup(&self, locale: &str, key: &str) -> Option<(&Entry, &str)> {
+        let (locale, entries) = self.locales.get_key_value(locale)?;
+        Some((entries.get(key)?, locale))
+    }
+}
+
+fn flatten(path: &str, key: &str, value: Value, out: &mut HashMap<String, Entry>) -> Result<(), String> {
+    match value {
+        Value::String(text) => {
+            out.insert(key.to_owned(), Entry::Text(text));
+        }
+        Value::Object(map) if is_plural(&map) => {
+            let forms = map
+                .into_iter()
+                .map(|(category, text)| (category, text.as_str().unwrap_or_default().to_owned()))
+                .collect();
+            out.insert(key.to_owned(), Entry::Plural(forms));
+        }
+        Value::Object(map) => {
+            for (child, value) in map {
+                flatten(path, &format!("{key}.{child}"), value, out)?;
+            }
+        }
+        _ => return Err(format!("{path}: `{key}` must be a string or an object")),
+    }
+    Ok(())
+}
+
+fn is_plural(map: &serde_json::Map<String, Value>) -> bool {
+    !map.is_empty()
+        && map
+            .iter()
+            .all(|(category, value)| PLURAL_CATEGORIES.contains(&category.as_str()) && value.is_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn files(list: &'static [(&'static str, &'static str)]) -> LangFiles {
+        LangFiles(list)
+    }
+
+    #[test]
+    fn invalid_json_names_file_and_line() {
+        let app = files(&[("et/messages.json", "{\n  \"a\": 1,\n  oops\n}")]);
+        let error = Catalog::from_files(&app, &[]).unwrap_err();
+        assert!(error.contains("et/messages.json"), "{error}");
+        assert!(error.contains("line 3"), "{error}");
+    }
+
+    #[test]
+    fn invalid_json_in_a_namespace_fails() {
+        let package = files(&[("en/cart.json", "{")]);
+        let error = Catalog::from_files(&files(&[]), &[("shop", &package)]).unwrap_err();
+        assert!(error.contains("en/cart.json"), "{error}");
+    }
+
+    #[test]
+    fn plural_objects_stay_entries_and_other_objects_nest() {
+        let app = files(&[("en/m.json", r#"{"n":{"one":"a","other":"b"},"x":{"one":{"y":"z"}}}"#)]);
+        let catalog = Catalog::from_files(&app, &[]).unwrap();
+        assert!(matches!(catalog.lookup("en", "m.n"), Some((Entry::Plural(_), "en"))));
+        assert_eq!(
+            catalog.lookup("en", "m.x.one.y").map(|(e, _)| e),
+            Some(&Entry::Text("z".into()))
+        );
+    }
+
+    #[test]
+    fn overrides_replace_only_their_keys() {
+        let package = files(&[("et/cart.json", r#"{"a":"pkg a","b":"pkg b"}"#)]);
+        let app = files(&[("vendor/shop/et/cart.json", r#"{"a":"app a"}"#)]);
+        let catalog = Catalog::from_files(&app, &[("shop", &package)]).unwrap();
+        assert_eq!(
+            catalog.lookup("et", "shop::cart.a").map(|(e, _)| e),
+            Some(&Entry::Text("app a".into()))
+        );
+        assert_eq!(
+            catalog.lookup("et", "shop::cart.b").map(|(e, _)| e),
+            Some(&Entry::Text("pkg b".into()))
+        );
+    }
+}
