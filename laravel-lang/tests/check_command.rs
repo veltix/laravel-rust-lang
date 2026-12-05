@@ -142,3 +142,24 @@ fn lists_are_capped_at_twenty() {
     assert_eq!(group.total, 30);
     assert_eq!(group.items.len(), 20);
 }
+
+#[test]
+fn concatenated_keys_are_dynamic_prefixes_not_errors() {
+    let report = check(&fixture("dynamic"), &[]).unwrap();
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert_eq!(report.unused, ["Other"]);
+}
+
+#[test]
+fn plural_and_text_entries_compare_by_placeholders() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+    std::fs::create_dir_all(root.path().join("lang")).unwrap();
+    std::fs::write(
+        root.path().join("lang/en.json"),
+        r#"{"n": {"one": "a :count", "other": "b :count"}}"#,
+    )
+    .unwrap();
+    std::fs::write(root.path().join("lang/et.json"), r#"{"n": "c :count"}"#).unwrap();
+    assert!(check(root.path(), &[]).unwrap().errors.is_empty());
+}

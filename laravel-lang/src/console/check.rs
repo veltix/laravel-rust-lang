@@ -71,13 +71,22 @@ struct Usage {
     unlocalized_routes: Vec<String>,
 }
 
+impl Usage {
+    fn add_prefix(&mut self, prefix: &str) {
+        if !prefix.is_empty() {
+            self.prefixes.insert(prefix.to_owned());
+        }
+    }
+}
+
 fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a valid pattern")
 }
 
 static FRONTEND_CALL: LazyLock<Regex> =
-    LazyLock::new(|| regex(r#"(?:^|[^\w$])(?:\$t|t|choice)\(\s*(?:'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`\\]*)`)"#));
-static TEMPLATE_CALL: LazyLock<Regex> = LazyLock::new(|| regex(r#"(?:^|[^\w$])t\(\s*(?:'([^'\\\n]*)'|"([^"\\\n]*)")"#));
+    LazyLock::new(|| regex(r#"(?:^|[^\w$])(?:\$t|t|choice)\(\s*(?:'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`\\]*)`)\s*(\S?)"#));
+static TEMPLATE_CALL: LazyLock<Regex> =
+    LazyLock::new(|| regex(r#"(?:^|[^\w$])t\(\s*(?:'([^'\\\n]*)'|"([^"\\\n]*)")\s*(\S?)"#));
 static RUST_CALL: LazyLock<Regex> =
     LazyLock::new(|| regex(r#"(?:(?:^|[^\w])t!|\blang::(?:get|choice|has))\s*\(\s*"([^"\\\n]*)""#));
 static LANG_IMPORT: LazyLock<Regex> = LazyLock::new(|| regex(r"use\s+laravel_lang::[^;]*;"));
@@ -122,17 +131,20 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// A literal followed by `,` or `)` is a whole key; anything else (`+`, `~`, ...) makes it a prefix.
 fn scan_calls(pattern: &Regex, file: &str, text: &str, usage: &mut Usage) {
     for call in pattern.captures_iter(text) {
-        let Some(key) = (1..=3).find_map(|group| call.get(group)).map(|m| m.as_str()) else {
+        let last = call.len() - 1;
+        let Some(key) = (1..last).find_map(|group| call.get(group)).map(|m| m.as_str()) else {
             continue;
         };
+        let after = call.get(last).map_or("", |m| m.as_str());
         if let Some((prefix, _)) = key.split_once("${") {
-            if !prefix.is_empty() {
-                usage.prefixes.insert(prefix.to_owned());
-            }
-        } else {
+            usage.add_prefix(prefix);
+        } else if after == "," || after == ")" {
             usage.literal.entry(key.to_owned()).or_insert_with(|| file.to_owned());
+        } else {
+            usage.add_prefix(key);
         }
     }
 }
