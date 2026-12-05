@@ -1,0 +1,21 @@
+{% set languages = alternates() %}
+{% set current = languages|selectattr("active")|first %}
+{% if languages|length > 1 and current %}
+<nav aria-label="{{ t('Language') }}" class="relative text-sm">
+    <details>
+        <summary class="cursor-pointer rounded-md px-3 py-1.5 text-zinc-900 hover:bg-zinc-100">
+            <span lang="{{ current.locale }}">{{ current.name }}</span>
+        </summary>
+        <ul class="absolute right-0 z-10 mt-1 min-w-36 rounded-md border border-zinc-200 bg-white py-1 shadow-lg">
+            {% for language in languages %}
+            <li>
+                <a href="{{ language.url }}" hreflang="{{ language.locale }}" lang="{{ language.locale }}"
+                    {% if language.active %}aria-current="page" class="block px-3 py-1.5 font-semibold text-zinc-900"{% else %}class="block px-3 py-1.5 text-zinc-700 hover:bg-zinc-100"{% endif %}>
+                    {{ language.name }}
+                </a>
+            </li>
+            {% endfor %}
+        </ul>
+    </details>
+</nav>
+{% endif %}

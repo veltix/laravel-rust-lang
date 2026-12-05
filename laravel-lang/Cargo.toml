@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 publish = false
+# `lang/` is embedded by `lang_files!` at compile time; `skills/` is the agent skill.
+include = ["src/**", "lang/**", "skills/**", "Cargo.toml", "README.md"]
 
 [features]
 minijinja = ["laravel-rust/minijinja"]

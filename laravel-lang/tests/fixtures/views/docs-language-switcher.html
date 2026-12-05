@@ -1,0 +1,15 @@
+{% set languages = alternates() %}
+{% if languages|length > 1 %}
+<nav aria-label="{{ t('Language') }}">
+    <ul class="flex gap-3 text-sm">
+        {% for language in languages %}
+        <li>
+            <a href="{{ language.url }}" hreflang="{{ language.locale }}" lang="{{ language.locale }}"
+                {% if language.active %}aria-current="page" class="font-semibold text-zinc-900 underline underline-offset-4"{% else %}class="text-zinc-600 hover:text-zinc-900"{% endif %}>
+                {{ language.name }}
+            </a>
+        </li>
+        {% endfor %}
+    </ul>
+</nav>
+{% endif %}

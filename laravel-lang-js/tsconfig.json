@@ -9,7 +9,13 @@
         "isolatedModules": true,
         "skipLibCheck": true,
         "lib": ["ES2022", "DOM"],
-        "types": ["vitest/globals"]
+        "types": ["vitest/globals"],
+        "paths": {
+            "laravel-lang": ["./src/index.ts"],
+            "laravel-lang/react": ["./src/react.ts"],
+            "laravel-lang/vue": ["./src/vue.ts"],
+            "laravel-lang/svelte": ["./src/svelte.svelte.ts"]
+        }
     },
     "include": ["src", "test", "vitest.config.ts"]
 }

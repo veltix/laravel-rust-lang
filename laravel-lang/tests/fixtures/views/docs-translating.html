@@ -1,0 +1,4 @@
+<h1>{{ t('messages.welcome', name=user.name) }}</h1>
+<p>{{ t('messages.apples', count=basket|length) }}</p>
+<a href="{{ route('products::show', product.id) }}">{{ product.name }}</a>
+<a href="{{ route('products::index', locale='en') }}" hreflang="en" lang="en">English catalogue</a>
