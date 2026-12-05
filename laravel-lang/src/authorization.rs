@@ -1,5 +1,6 @@
 //! Renders the framework's "This action is unauthorized." denial in the current locale.
 
+use axum::body::HttpBody as _;
 use laravel::http::{Next, Request, Response, StatusCode, middleware};
 
 /// The message of a policy denial that gives none, which the framework words in English.
@@ -24,6 +25,10 @@ pub(crate) async fn translate_unauthorized(request: Request, next: Next) -> Resp
         return response;
     };
 
+    if !is_small_page(&response) {
+        return response;
+    }
+
     let (mut parts, body) = response.into_http().into_parts();
     let Ok(bytes) = axum::body::to_bytes(body, LIMIT).await else {
         return Response::from_http(http::Response::from_parts(parts, axum::body::Body::empty()));
@@ -36,10 +41,48 @@ pub(crate) async fn translate_unauthorized(request: Request, next: Next) -> Resp
     Response::from_http(http::Response::from_parts(parts, axum::body::Body::from(bytes)))
 }
 
+/// Whether the response is JSON or HTML of a known size no larger than [`LIMIT`], so reading it
+/// neither holds back a stream nor cuts a large page short.
+fn is_small_page(response: &Response) -> bool {
+    let is_page = response
+        .headers()
+        .get(http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|content_type| content_type.starts_with("text/html") || content_type.contains("json"));
+    let content_length = response
+        .headers()
+        .get(http::header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok()?.parse::<u64>().ok());
+    let size = content_length.or_else(|| response.body().size_hint().upper());
+    is_page && size.is_some_and(|size| size <= LIMIT as u64)
+}
+
 /// The current locale's text, unless it is the framework's own or can't sit in JSON or HTML as is.
 fn translated() -> Option<String> {
     let key = KEYS.into_iter().find(|key| crate::has(key))?;
     let text = crate::get(key, &[]);
-    let safe = !text.is_empty() && text != UNAUTHORIZED && !text.contains(['<', '>', '&', '"', '\\']);
-    safe.then_some(text)
+    is_replacement(&text).then_some(text)
+}
+
+fn is_replacement(text: &str) -> bool {
+    !text.is_empty()
+        && text != UNAUTHORIZED
+        && !text.contains(['<', '>', '&', '"', '\\'])
+        && !text.contains(char::is_control)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replacements_sit_in_json_and_html_as_is() {
+        assert!(is_replacement("Teil pole selleks toiminguks õigust."));
+        assert!(!is_replacement(""));
+        assert!(!is_replacement(UNAUTHORIZED));
+        assert!(!is_replacement("<b>No</b>"));
+        assert!(!is_replacement("Say \"no\""));
+        assert!(!is_replacement("No\nway"));
+        assert!(!is_replacement("No\u{7}"));
+    }
 }

@@ -13,6 +13,21 @@ async fn denied_with_a_reason() -> laravel::Result<&'static str> {
     Ok("allowed")
 }
 
+/// A `403` page larger than the middleware reads, which names the English denial.
+fn large_page() -> String {
+    format!("<p>This action is unauthorized.</p>{}", "x".repeat(70 * 1024))
+}
+
+async fn large_denial() -> Response {
+    Response::new(large_page())
+        .with_status(StatusCode::FORBIDDEN)
+        .with_header("content-type", "text/html; charset=utf-8")
+}
+
+async fn plain_denial() -> Response {
+    Response::new("This action is unauthorized.").with_status(StatusCode::FORBIDDEN)
+}
+
 fn create() -> Application {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
@@ -23,6 +38,8 @@ fn create() -> Application {
             routing.web(|route| {
                 route.get("/denied", denied);
                 route.get("/reason", denied_with_a_reason);
+                route.get("/large", large_denial);
+                route.get("/plain", plain_denial);
             });
             routing.api(|route| {
                 route.get("/denied", denied);
@@ -76,4 +93,21 @@ async fn custom_denial_messages_are_untouched(app: Application) {
         .await
         .assert_forbidden()
         .assert_see("You do not own this post.");
+}
+
+#[laravel::test(app = create)]
+async fn large_denials_pass_through_unread(app: Application) {
+    let response = app.get("/large").header("accept-language", "et").await;
+
+    response.assert_forbidden();
+    assert_eq!(response.text(), large_page());
+}
+
+#[laravel::test(app = create)]
+async fn denials_that_are_not_pages_are_untouched(app: Application) {
+    app.get("/plain")
+        .header("accept-language", "et")
+        .await
+        .assert_forbidden()
+        .assert_see("This action is unauthorized.");
 }
