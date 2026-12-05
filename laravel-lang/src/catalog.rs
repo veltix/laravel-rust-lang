@@ -142,6 +142,7 @@ impl Catalog {
         Ok(())
     }
 
+    #[cfg(feature = "inertia")]
     /// The entries of `locale` that belong on the frontend, as JSON: strings, or
     /// objects for plurals. `allow` holds source names; see [`LangConfig::frontend_files`].
     fn frontend(&self, locale: &str, allow: &[String]) -> Vec<(String, Value)> {
@@ -172,6 +173,7 @@ impl Catalog {
     }
 }
 
+#[cfg(feature = "inertia")]
 /// `routes` and `validation` are applied on the server and never sent. Flat
 /// `{locale}.json` keys (source `""`) are listed as `json`; namespaced files as `ns::file`.
 fn frontend_allows(source: &str, allow: &[String]) -> bool {
@@ -185,6 +187,7 @@ fn frontend_allows(source: &str, allow: &[String]) -> bool {
     allow.is_empty() || listed(if source.is_empty() { "json" } else { source })
 }
 
+#[cfg(feature = "inertia")]
 /// The messages the frontend needs for `locale`: the fallback locale's, overlaid by `locale`'s.
 pub(crate) fn frontend_messages(locale: &str, fallback: &str, allow: &[String]) -> serde_json::Map<String, Value> {
     let catalog = catalog();
