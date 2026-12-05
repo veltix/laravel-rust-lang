@@ -2,3 +2,11 @@
 members = ["laravel-rust-lang", "laravel-rust-lang-macros"]
 resolver = "3"
 
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+repository = "https://github.com/veltix/laravel-rust-lang"
+homepage = "https://github.com/veltix/laravel-rust-lang"

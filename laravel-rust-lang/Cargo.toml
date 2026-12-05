@@ -1,11 +1,18 @@
 [package]
 name = "laravel-rust-lang"
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.99"
-publish = false
+description = "Translations for Laravel for Rust: compile-checked t! macro, localized routes, language switchers, translated validation messages."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/laravel-rust-lang"
+readme = "README.md"
+keywords = ["laravel", "i18n", "localization", "translation", "web"]
+categories = ["internationalization", "web-programming"]
 # `lang/` is embedded by `lang_files!` at compile time; `skills/` is the agent skill.
-include = ["src/**", "lang/**", "skills/**", "Cargo.toml", "README.md"]
+include = ["src/**", "lang/**", "skills/**", "Cargo.toml", "README.md", "LICENSE"]
 
 [features]
 minijinja = ["laravel-rust/minijinja"]
@@ -32,6 +39,9 @@ laravel-rust = { version = "0.2", default-features = false, features = ["minijin
 tokio = { version = "1", features = ["macros", "rt", "time"] }
 trybuild = "1.0.126"
 tempfile = "3"
+
+[package.metadata.docs.rs]
+all-features = true
 
 [package.metadata.lang]
 source_locale = "en"

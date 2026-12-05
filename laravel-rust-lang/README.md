@@ -28,6 +28,7 @@ The crate also ships an agent skill in `skills/laravel-rust-lang/`: `SKILL.md` a
 - [Commands](#commands)
 - [Limits and caveats](#limits-and-caveats)
 - [Upgrading laravel-rust](#upgrading-laravel-rust)
+- [License](#license)
 
 ## Installation
 
@@ -435,3 +436,7 @@ cargo test -p laravel-rust-lang
 ```
 
 They exercise the hidden framework items above, and `tests/validation_templates.rs` pins the package's English validation templates to the framework's: it reads `messages.rs` from the resolved `laravel-rust-http` sources and fails, listing each added, removed or changed rule, when the framework's wording moved. Update `lang/en/validation.json` (and every other shipped locale) to match before releasing.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

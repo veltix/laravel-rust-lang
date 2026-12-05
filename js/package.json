@@ -1,7 +1,27 @@
 {
     "name": "laravel-rust-lang",
     "version": "0.1.0",
-    "description": "Translator for the lang prop shared by the laravel-rust-lang Rust crate (Inertia).",
+    "description": "Translator for the lang prop shared by the laravel-rust-lang crate over Inertia, with React, Vue and Svelte adapters.",
+    "keywords": [
+        "laravel",
+        "laravel-rust",
+        "inertia",
+        "i18n",
+        "localization",
+        "translation",
+        "react",
+        "vue",
+        "svelte"
+    ],
+    "homepage": "https://github.com/veltix/laravel-rust-lang/tree/main/js#readme",
+    "bugs": {
+        "url": "https://github.com/veltix/laravel-rust-lang/issues"
+    },
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/veltix/laravel-rust-lang.git",
+        "directory": "js"
+    },
     "license": "MIT",
     "files": [
         "dist",

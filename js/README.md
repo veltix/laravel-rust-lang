@@ -193,3 +193,7 @@ npx vitest run
 The tests include the language switchers documented in the crate's skill: `test/fixtures/docs/` holds verbatim copies of the React and Svelte samples (a test fails when they drift from the Markdown), and the Vue samples are compiled straight from `references/vue.md`.
 
 The shared fixture `laravel-rust-lang-macros/tests-shared/formatting.json` is run by both `npx vitest run` here and `cargo test -p laravel-rust-lang --test formatting_parity`, keeping the two formatters in step.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

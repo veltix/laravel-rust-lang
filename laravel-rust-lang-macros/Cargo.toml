@@ -1,9 +1,18 @@
 [package]
 name = "laravel-rust-lang-macros"
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.99"
-publish = false
+description = "Procedural macros for laravel-rust-lang (t!, route!, redirect!, lang_files!). Use them through laravel-rust-lang."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/laravel-rust-lang-macros"
+readme = "README.md"
+keywords = ["laravel", "i18n", "localization", "translation", "macros"]
+categories = ["internationalization", "web-programming"]
+# `tests-shared/` holds fixtures the unit tests embed.
+include = ["src/**", "tests-shared/**", "Cargo.toml", "README.md", "LICENSE"]
 
 [lib]
 proc-macro = true
