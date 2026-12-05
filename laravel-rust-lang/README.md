@@ -9,7 +9,7 @@ Translations for Laravel for Rust applications:
 - translated validation messages and authorization denials;
 - `lang:add`, `lang:publish` and `lang:check` commands.
 
-The companion npm package, [`laravel-rust-lang`](https://github.com/veltix/laravel-rust-lang/tree/main/js), translates the same files in React, Vue and Svelte.
+The companion npm package, [`laravel-rust-lang`](https://github.com/veltix/laravel-rust-lang/tree/main/js), translates the same files in React, Vue and Svelte. It isn't on npm yet; its README shows how to install it from a checkout.
 
 The crate also ships an agent skill in `skills/laravel-rust-lang/`: `SKILL.md` and copy-paste language switchers for React, Vue, Svelte and MiniJinja in `references/`. Copy the folder into the application's `.agents/skills/` to let coding agents use it.
 
@@ -32,9 +32,11 @@ The crate also ships an agent skill in `skills/laravel-rust-lang/`: `SKILL.md` a
 
 ## Installation
 
+The crate isn't on crates.io yet, so depend on the Git repository. Once releases are published, use `laravel-rust-lang = { version = "0.1", features = [...] }` instead.
+
 ```toml
 [dependencies]
-laravel-rust-lang = { version = "0.1", features = ["inertia", "minijinja"] }
+laravel-rust-lang = { git = "https://github.com/veltix/laravel-rust-lang", features = ["inertia", "minijinja"] }
 
 # Where `t!` and the commands find the source language files. These are the defaults.
 [package.metadata.lang]

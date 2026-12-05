@@ -9,6 +9,7 @@ pub const ESTONIAN: [(&str, &str); 3] = [
     ("LANG_FALLBACK_LOCALE", "en"),
 ];
 
+#[allow(dead_code)]
 pub fn configure() -> ApplicationBuilder {
     add_namespace("shop", lang_files!("tests/fixtures/shop-lang"));
     Application::configure()

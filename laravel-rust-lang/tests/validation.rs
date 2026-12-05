@@ -1,3 +1,5 @@
+mod support;
+
 use laravel::foundation::ApplicationBuilder;
 use laravel::hash::Password;
 use laravel::prelude::*;
@@ -94,11 +96,7 @@ fn create() -> Application {
     routes(
         Application::configure()
             .for_testing(env!("CARGO_MANIFEST_DIR"))
-            .with_envs([
-                ("LANG_DEFAULT_LOCALE", "et"),
-                ("LANG_LOCALES", "et,en"),
-                ("LANG_FALLBACK_LOCALE", "en"),
-            ])
+            .with_envs(support::ESTONIAN)
             .with_providers(|providers| {
                 providers.add(LangServiceProvider::new(lang_files!("tests/fixtures/validation-lang")));
             }),

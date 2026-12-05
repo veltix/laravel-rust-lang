@@ -10,11 +10,15 @@ On the server, share the prop from the app's Inertia middleware:
 props.extend(laravel_rust_lang::inertia_props(request));
 ```
 
-Then install the package:
+Then add the package. It isn't on npm yet, so build it from a checkout of the repository next to the app:
 
 ```sh
-npm install laravel-rust-lang
+git clone https://github.com/veltix/laravel-rust-lang ../laravel-rust-lang
+(cd ../laravel-rust-lang/js && npm ci && npm run build)
+npm install ../laravel-rust-lang/js
 ```
+
+That adds `"laravel-rust-lang": "file:../laravel-rust-lang/js"` to the app's `package.json`. Rebuild after pulling changes, or alias the sources as described under [Development](#development). Once it is published, `npm install laravel-rust-lang` replaces these steps.
 
 The framework packages are optional peer dependencies, needed only for the subpath you import: `react` and `@inertiajs/react` for `laravel-rust-lang/react`, `vue` and `@inertiajs/vue3` for `laravel-rust-lang/vue`, `svelte` 5 and `@inertiajs/svelte` 3 or newer for `laravel-rust-lang/svelte`.
 

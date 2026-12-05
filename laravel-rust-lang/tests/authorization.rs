@@ -1,3 +1,5 @@
+mod support;
+
 use laravel::auth::Access;
 use laravel::prelude::*;
 use laravel::testing::prelude::*;
@@ -31,11 +33,7 @@ async fn plain_denial() -> Response {
 fn create() -> Application {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
-        .with_envs([
-            ("LANG_DEFAULT_LOCALE", "et"),
-            ("LANG_LOCALES", "et,en"),
-            ("LANG_FALLBACK_LOCALE", "en"),
-        ])
+        .with_envs(support::ESTONIAN)
         .with_providers(|providers| {
             providers.add(LangServiceProvider::new(lang_files!("tests/fixtures/lang")));
         })

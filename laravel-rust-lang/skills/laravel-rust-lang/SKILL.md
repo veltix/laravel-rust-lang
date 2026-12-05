@@ -16,11 +16,11 @@ Language switcher components, ready to copy:
 
 ## Install
 
-`Cargo.toml`:
+`Cargo.toml` (the crate isn't on crates.io yet, so it comes from Git; once releases are published, use `version = "0.1"` instead):
 
 ```toml
 [dependencies]
-laravel-rust-lang = { version = "0.1", features = ["inertia", "minijinja"] }
+laravel-rust-lang = { git = "https://github.com/veltix/laravel-rust-lang", features = ["inertia", "minijinja"] }
 
 # Where `t!` and the console commands find the source language files (these are the defaults).
 [package.metadata.lang]
@@ -55,7 +55,7 @@ The provider:
 - adds the `lang:add`, `lang:publish` and `lang:check` commands;
 - checks the configuration, the language files and the localized routes at boot, so mistakes stop the app from starting instead of failing on a request.
 
-For a frontend, install the npm package (`npm install laravel-rust-lang`, or `"laravel-rust-lang": "file:../laravel-rust-lang/js"` for a local checkout of the repository).
+For a frontend, add the `laravel-rust-lang` npm package. It isn't on npm yet: clone https://github.com/veltix/laravel-rust-lang next to the app, run `npm ci && npm run build` in its `js/` directory, and add `"laravel-rust-lang": "file:../laravel-rust-lang/js"` to the app's `package.json` dependencies (the package's README, under Development, also shows how to alias its sources instead of building).
 
 ## Configuration
 
