@@ -1,18 +1,27 @@
 mod support;
 
 use laravel::testing::prelude::*;
-use laravel_rust_lang::LangConfig;
+use laravel_rust_lang::{LangConfig, LangServiceProvider, lang_files};
 
 fn config_of(app: &Application) -> LangConfig {
     app.config().section::<LangConfig>().clone()
 }
 
-#[laravel::test(app = support::create)]
+fn with_package_defaults() -> Application {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_providers(|providers| {
+            providers.add(LangServiceProvider::new(lang_files!("tests/fixtures/lang")));
+        })
+        .create()
+}
+
+#[laravel::test(app = with_package_defaults)]
 async fn defaults_match_the_spec(app: Application) {
     let config = config_of(&app);
 
-    assert_eq!(config.default_locale, "et");
-    assert_eq!(config.locales, ["et", "en"]);
+    assert_eq!(config.default_locale, "en");
+    assert_eq!(config.locales, ["en"]);
     assert_eq!(config.fallback_locale, "en");
     assert!(!config.prefix_default_locale);
     assert!(config.detect_on_root);

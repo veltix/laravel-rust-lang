@@ -72,12 +72,20 @@ The provider:
 
 | Env | Default | Meaning |
 | --- | --- | --- |
-| `LANG_DEFAULT_LOCALE` | `et` | Locale used when nothing else picks one. Its URLs have no `/{locale}` prefix. |
-| `LANG_LOCALES` | `et,en` | Every supported locale, comma separated, at most 16. The order is the language switcher's order. |
+| `LANG_DEFAULT_LOCALE` | `en` | Locale used when nothing else picks one. Its URLs have no `/{locale}` prefix. |
+| `LANG_LOCALES` | `en` | Every supported locale, comma separated, at most 16. The order is the language switcher's order. |
 | `LANG_FALLBACK_LOCALE` | `en` | Where a key missing in the current locale is looked up. |
 | `LANG_PREFIX_DEFAULT_LOCALE` | `false` | `true` gives the default locale a prefix too (`/et/tooted`). |
 | `LANG_DETECT_ON_ROOT` | `true` | A first visit to `/` with a different browser language redirects to that language's home page. |
 | `LANG_FRONTEND_FILES` | (empty) | App files sent to the frontend, comma separated: a file name such as `messages`, `json` for the flat `{locale}.json`, `ns::file` for a package's file. Empty sends every app file. `routes` and `validation` are never sent. |
+
+Out of the box the application is English only. The examples below use an Estonian site that also has English pages:
+
+```dotenv
+LANG_DEFAULT_LOCALE=et
+LANG_LOCALES=et,en
+LANG_FALLBACK_LOCALE=en
+```
 
 The application fails to boot when `LANG_LOCALES` is empty, lists more than 16 locales, repeats a locale, contains an empty locale or one with `/`, or doesn't include the default or fallback locale.
 

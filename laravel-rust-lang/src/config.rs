@@ -5,11 +5,11 @@ use crate::routing::registry::MAX_LOCALES;
 #[derive(Debug, Clone, Section)]
 pub struct LangConfig {
     /// The locale used when a request does not choose one.
-    #[env("LANG_DEFAULT_LOCALE", default = "et")]
+    #[env("LANG_DEFAULT_LOCALE", default = "en")]
     pub default_locale: String,
 
     /// Every locale the application supports.
-    #[env("LANG_LOCALES", separator = ",", default = vec!["et".to_owned(), "en".to_owned()])]
+    #[env("LANG_LOCALES", separator = ",", default = vec!["en".to_owned()])]
     pub locales: Vec<String>,
 
     /// The locale consulted when a key is missing in the current one.

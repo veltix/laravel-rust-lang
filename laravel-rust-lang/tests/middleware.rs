@@ -33,6 +33,7 @@ async fn show() -> String {
 fn builder() -> laravel::foundation::ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_envs(support::ESTONIAN)
         .with_providers(|providers| {
             providers.add(laravel_rust_lang::LangServiceProvider::new(
                 laravel_rust_lang::lang_files!("tests/fixtures/lang"),

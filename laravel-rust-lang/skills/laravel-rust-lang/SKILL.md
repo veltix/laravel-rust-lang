@@ -61,12 +61,14 @@ For a frontend, install the npm package (`npm install laravel-rust-lang`, or `"l
 
 | Env | Default | Meaning |
 | --- | --- | --- |
-| `LANG_DEFAULT_LOCALE` | `et` | Locale used when nothing else picks one. Its URLs have no `/{locale}` prefix. |
-| `LANG_LOCALES` | `et,en` | Every supported locale, comma separated. At most 16. Order is the switcher's order. |
+| `LANG_DEFAULT_LOCALE` | `en` | Locale used when nothing else picks one. Its URLs have no `/{locale}` prefix. |
+| `LANG_LOCALES` | `en` | Every supported locale, comma separated. At most 16. Order is the switcher's order. |
 | `LANG_FALLBACK_LOCALE` | `en` | Where a key missing in the current locale is looked up. |
 | `LANG_PREFIX_DEFAULT_LOCALE` | `false` | `true` gives the default locale a prefix too (`/et/tooted`). |
 | `LANG_DETECT_ON_ROOT` | `true` | A first visit to `/` with another browser language redirects to that language's home. |
 | `LANG_FRONTEND_FILES` | (all) | Files sent to the frontend, comma separated: file names, `json` for the flat `{locale}.json`, `ns::file` for a package's file. Empty sends every app file. `routes` and `validation` are never sent. |
+
+The defaults are English only. A multilingual app sets them, for example an Estonian site with English pages (the setup the examples below assume): `LANG_DEFAULT_LOCALE=et`, `LANG_LOCALES=et,en`, `LANG_FALLBACK_LOCALE=en`.
 
 The app fails to boot when `LANG_LOCALES` is empty, lists more than 16 locales, repeats one, or doesn't include the default or fallback locale.
 
