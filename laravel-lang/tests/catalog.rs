@@ -51,3 +51,12 @@ async fn app_override_replaces_single_keys(_app: Application) {
     assert_eq!(text("shop::cart.checkout", "et"), pair("Maksma", "et"));
     assert_eq!(text("shop::cart.empty", "en"), pair("Cart is empty", "en"));
 }
+
+#[laravel::test(app = support::create)]
+async fn package_validation_messages_are_registered(_app: Application) {
+    assert_eq!(
+        text("laravel_lang::validation.required", "et"),
+        pair("Väli :attribute on kohustuslik.", "et")
+    );
+    assert_eq!(text("validation.required", "et"), pair("required", "et"));
+}

@@ -47,7 +47,7 @@ pub(crate) fn validate() -> Result<(), String> {
     Ok(())
 }
 
-fn catalog() -> &'static Catalog {
+pub(crate) fn catalog() -> &'static Catalog {
     // Before the provider registers there is nothing to load, and caching that would hide the files later.
     static EMPTY: LazyLock<Catalog> = LazyLock::new(Catalog::default);
     if APP_FILES.get().is_none() {
@@ -169,17 +169,30 @@ impl Catalog {
             .collect()
     }
 
-    fn lookup(&self, locale: &str, key: &str) -> Option<(&Entry, &str)> {
+    /// The text entries of `locale` whose keys start with `prefix`, with the prefix removed.
+    pub(crate) fn texts_under<'a>(&'a self, locale: &str, prefix: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
+        self.locales
+            .get(locale)
+            .into_iter()
+            .flatten()
+            .filter_map(move |(key, entry)| match entry {
+                Entry::Text(text) => Some((key.strip_prefix(prefix)?, text.as_str())),
+                Entry::Plural(_) => None,
+            })
+    }
+
+    pub(crate) fn lookup(&self, locale: &str, key: &str) -> Option<(&Entry, &str)> {
         let (locale, entries) = self.locales.get_key_value(locale)?;
         Some((entries.get(key)?, locale))
     }
 }
 
 #[cfg(feature = "inertia")]
-/// `routes` and `validation` are applied on the server and never sent. Flat
-/// `{locale}.json` keys (source `""`) are listed as `json`; namespaced files as `ns::file`.
+/// `routes` and `validation` files, a namespace's included, are applied on the server and never
+/// sent. Flat `{locale}.json` keys (source `""`) are listed as `json`; namespaced files as `ns::file`.
 fn frontend_allows(source: &str, allow: &[String]) -> bool {
-    if matches!(source, "routes" | "validation") {
+    let file = source.rsplit_once("::").map_or(source, |(_, file)| file);
+    if matches!(file, "routes" | "validation") {
         return false;
     }
     let listed = |name: &str| allow.iter().any(|allowed| allowed == name);

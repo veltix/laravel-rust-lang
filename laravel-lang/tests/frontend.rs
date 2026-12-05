@@ -144,3 +144,21 @@ async fn namespaced_and_flat_files_are_listed_explicitly(app: Application) {
             true
         });
 }
+
+fn listing_package_validation() -> Application {
+    create_with_files("messages,laravel_lang::validation")()
+}
+
+#[laravel::test(app = listing_package_validation)]
+async fn package_validation_messages_stay_on_the_server(app: Application) {
+    app.get("/page")
+        .header("accept-language", "et")
+        .await
+        .assert_inertia()
+        .satisfies("lang.messages", |messages: serde_json::Value| {
+            let keys: Vec<&String> = messages.as_object().unwrap().keys().collect();
+            assert!(!keys.is_empty());
+            assert!(keys.iter().all(|key| !key.starts_with("laravel_lang::")), "{keys:?}");
+            true
+        });
+}

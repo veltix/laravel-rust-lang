@@ -12,6 +12,7 @@ mod provider;
 pub mod routing;
 mod switcher;
 pub mod url;
+mod validation;
 
 pub use catalog::{LangFiles, add_namespace, resolve};
 pub use config::LangConfig;

@@ -23,6 +23,7 @@ tokio = { version = "1", default-features = false, features = ["rt"] }
 [dev-dependencies]
 laravel-lang = { path = ".", features = ["minijinja", "inertia"] }
 laravel-rust = { version = "0.2", default-features = false, features = ["minijinja", "inertia"] }
+regex = "1.13"
 tokio = { version = "1", features = ["macros", "rt", "time"] }
 trybuild = "1.0.126"
 

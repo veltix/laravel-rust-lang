@@ -33,6 +33,7 @@ impl ServiceProvider for LangServiceProvider {
     }
 
     fn register(&self, app: &mut Registrar) {
+        catalog::add_namespace("laravel_lang", crate::lang_files!("lang"));
         catalog::set_app_files(self.files);
         if let Some(config) = app.config().get::<LangConfig>() {
             self.application
