@@ -188,7 +188,7 @@ npm run build   # tsc into dist/ (prepack runs it)
 npx vitest run
 ```
 
-`exports` point at `dist/`, which isn't committed. Inside the playground app, `vite.config.ts` and `tsconfig.json` alias `laravel-rust-lang` to `src/`, so the app builds and type-checks without building the package first. If the app consumes this package through `file:` and you run `npm install` at the app root, it can prune this package's `node_modules`; run `rm -rf node_modules && npm install` here afterwards.
+`exports` point at `dist/`, which isn't committed. An app developed against a local checkout (`"laravel-rust-lang": "file:../laravel-rust-lang/js"`) can alias `laravel-rust-lang` and `laravel-rust-lang/react` to `src/` in its `vite.config.ts` and `tsconfig.json`, so it builds and type-checks without building the package first. Run `npm ci` here too, since the sources resolve their imports from this directory, allow the directory in Vite's `server.fs.allow`, and list the framework packages in `resolve.dedupe` so the app keeps a single React and Inertia.
 
 The tests include the language switchers documented in the crate's skill: `test/fixtures/docs/` holds verbatim copies of the React and Svelte samples (a test fails when they drift from the Markdown), and the Vue samples are compiled straight from `references/vue.md`.
 
