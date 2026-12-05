@@ -1,0 +1,32 @@
+{
+  "placeholders": [
+    ["Hello :name", ["name"]],
+    ["Hi :Name :AGE :name_full :", ["age", "name", "name_full"]],
+    ["12:30 : x :", []],
+    ["::a:b", ["a", "b"]],
+    [":user_9 :Ünits :count", ["count", "user_"]],
+    ["", []]
+  ],
+  "flatten": [
+    {
+      "path": "en.json",
+      "contents": {"Save. now": "Save now", "n": {"one": "a", "other": "b"}},
+      "expected": {"Save. now": "text", "n": "plural"}
+    },
+    {
+      "path": "en/m.json",
+      "contents": {
+        "a": "x",
+        "n": {"one": ":count a", "other": ":count b"},
+        "x": {"one": {"y": "z"}},
+        "mixed": {"one": "a", "label": "b"}
+      },
+      "expected": {"m.a": "text", "m.n": "plural", "m.x.one.y": "text", "m.mixed.one": "text", "m.mixed.label": "text"}
+    },
+    {
+      "path": "en/admin/users.json",
+      "contents": {"title": "Users"},
+      "expected": {"admin.users.title": "text"}
+    }
+  ]
+}

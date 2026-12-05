@@ -227,6 +227,22 @@ mod tests {
     }
 
     #[test]
+    fn placeholders_match_the_shared_rules() {
+        let rules: serde_json::Value = serde_json::from_str(crate::SHARED_RULES).unwrap();
+        for case in rules["placeholders"].as_array().unwrap() {
+            let text = case[0].as_str().unwrap();
+            let expected: Vec<&str> = case[1]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| n.as_str().unwrap())
+                .collect();
+            let found: Vec<String> = placeholders(text).into_iter().collect();
+            assert_eq!(found, expected, "{text:?}");
+        }
+    }
+
+    #[test]
     fn entry_deserializes_from_json() {
         let t: Entry = serde_json::from_str(r#""hi""#).unwrap();
         assert_eq!(t, text("hi"));

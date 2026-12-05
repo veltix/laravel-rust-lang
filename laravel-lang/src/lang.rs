@@ -48,3 +48,44 @@ fn usable(entry: &Entry) -> bool {
         Entry::Plural(forms) => forms.contains_key("other"),
     }
 }
+
+/// Integer types `t!` accepts for `count`, saturating into `i64`.
+#[doc(hidden)]
+pub trait Count {
+    fn into_count(self) -> i64;
+}
+
+macro_rules! count_lossless {
+    ($($ty:ty),*) => {$(
+        impl Count for $ty {
+            fn into_count(self) -> i64 {
+                i64::from(self)
+            }
+        }
+    )*};
+}
+
+macro_rules! count_saturating {
+    ($($ty:ty),*) => {$(
+        impl Count for $ty {
+            #[allow(unused_comparisons)]
+            fn into_count(self) -> i64 {
+                i64::try_from(self).unwrap_or(if self < 0 { i64::MIN } else { i64::MAX })
+            }
+        }
+    )*};
+}
+
+count_lossless!(i8, i16, i32, i64, u8, u16, u32);
+count_saturating!(isize, usize, u64, i128, u128);
+
+impl<T: Count + Copy> Count for &T {
+    fn into_count(self) -> i64 {
+        (*self).into_count()
+    }
+}
+
+#[doc(hidden)]
+pub fn __count(count: impl Count) -> i64 {
+    count.into_count()
+}

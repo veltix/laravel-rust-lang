@@ -198,6 +198,28 @@ mod tests {
     }
 
     #[test]
+    fn flattening_matches_the_shared_rules() {
+        let rules: Value = serde_json::from_str(crate::SHARED_RULES).unwrap();
+        for case in rules["flatten"].as_array().unwrap() {
+            let path: &'static str = case["path"].as_str().unwrap().to_owned().leak();
+            let contents: &'static str = case["contents"].to_string().leak();
+            let list: &'static [(&str, &str)] = vec![(path, contents)].leak();
+            let catalog = Catalog::from_files(&files(list), &[]).unwrap();
+            let entries = &catalog.locales["en"];
+            let expected = case["expected"].as_object().unwrap();
+            assert_eq!(entries.len(), expected.len(), "{path}");
+            for (key, kind) in expected {
+                let found = match entries.get(key) {
+                    Some(Entry::Text(_)) => "text",
+                    Some(Entry::Plural(_)) => "plural",
+                    None => "missing",
+                };
+                assert_eq!(found, kind, "{path}: {key}");
+            }
+        }
+    }
+
+    #[test]
     fn overrides_replace_only_their_keys() {
         let package = files(&[("et/cart.json", r#"{"a":"pkg a","b":"pkg b"}"#)]);
         let app = files(&[("vendor/shop/et/cart.json", r#"{"a":"app a"}"#)]);

@@ -10,8 +10,12 @@ pub mod routing;
 pub use catalog::{LangFiles, add_namespace, resolve};
 pub use config::LangConfig;
 #[doc(hidden)]
-pub use lang::__translate;
+pub use lang::{__count, __translate, Count};
 pub use lang::{choice, get, has, locale, set_locale, with_locale};
-pub use laravel_lang_macros::lang_files;
+pub use laravel_lang_macros::{lang_files, t};
 pub use middleware::{PreferredLocale, negotiate, resolve_locale};
 pub use provider::LangServiceProvider;
+
+/// Placeholder and flattening cases `laravel-lang-macros` must agree with.
+#[cfg(test)]
+const SHARED_RULES: &str = include_str!("../../laravel-lang-macros/tests-shared/rules.json");
