@@ -128,6 +128,29 @@ pub(crate) fn handler_named(name: &str) -> Result<Option<TypeId>, String> {
     }
 }
 
+/// A handler's URI placeholders in order, each as its name and the field it names, as
+/// `{post:slug}` does. Wildcards and optional markers are dropped from the name.
+#[cfg(feature = "minijinja")]
+pub(crate) fn placeholders(handler: TypeId) -> Vec<(String, Option<String>)> {
+    read(|registry| {
+        let Some(found) = registry.handlers.get(&handler) else {
+            return Vec::new();
+        };
+        found
+            .canonical
+            .split('/')
+            .filter_map(|part| part.strip_prefix('{')?.strip_suffix('}'))
+            .map(|placeholder| {
+                let placeholder = placeholder.trim_start_matches('*').trim_end_matches('?');
+                match placeholder.split_once(':') {
+                    Some((name, field)) => (name.to_owned(), Some(field.to_owned())),
+                    None => (placeholder.to_owned(), None),
+                }
+            })
+            .collect()
+    })
+}
+
 /// Which registration serves a localized handler in a locale.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Registration {

@@ -65,7 +65,19 @@ mod template {
         let Some(handler) = crate::routing::registry::handler_named(name).map_err(invalid)? else {
             return Ok(None);
         };
-        let positional = args.iter().map(param).collect::<Result<Vec<_>, _>>()?;
+        let placeholders = crate::routing::registry::placeholders(handler);
+        let field_of = |name: Option<&str>, position: Option<usize>| {
+            let placeholder = match (name, position) {
+                (Some(name), _) => placeholders.iter().find(|(placeholder, _)| placeholder == name),
+                (None, Some(position)) => placeholders.get(position),
+                (None, None) => None,
+            };
+            placeholder.and_then(|(_, field)| field.clone())
+        };
+        let mut positional = Vec::new();
+        for (position, value) in args.iter().enumerate() {
+            positional.push(param(value, field_of(None, Some(position)).as_deref())?);
+        }
         let mut named = Vec::new();
         let mut chosen = None;
         for key in kwargs.args().map(str::to_owned).collect::<Vec<_>>() {
@@ -73,8 +85,21 @@ mod template {
             if key == "locale" {
                 chosen = Some(value.to_string());
             } else {
-                named.push((key, param(&value)?));
+                let value = param(&value, field_of(Some(&key), None).as_deref())?;
+                named.push((key, value));
             }
+        }
+        // Positional values fill the placeholders in order, and the named ones fill by name
+        // or else make the query string.
+        if !positional.is_empty() && !named.is_empty() {
+            let mut filled = Vec::new();
+            for (position, value) in positional.drain(..).enumerate() {
+                let (name, _) = placeholders
+                    .get(position)
+                    .ok_or_else(|| invalid(format!("`{name}` has no parameter at position {}", position + 1)))?;
+                filled.push((name.clone(), value));
+            }
+            named.splice(0..0, filled);
         }
         let locale = chosen.unwrap_or_else(locale);
         let index = crate::routing::registry::locale_index(&locale)
@@ -84,19 +109,23 @@ mod template {
             .map_err(|error| invalid(error.to_string()))
     }
 
-    /// A route parameter from a template: a string, a number, or a map with an `id`.
-    fn param(value: &Value) -> Result<String, Error> {
+    /// A route parameter from a template: a string, a number, or a map, whose `field` (default
+    /// `id`) fills the placeholder.
+    fn param(value: &Value, field: Option<&str>) -> Result<String, Error> {
         match value.kind() {
             ValueKind::String | ValueKind::Number => Ok(value.to_string()),
             ValueKind::Map => value
-                .get_attr("id")
+                .get_attr(field.unwrap_or("id"))
                 .ok()
                 .filter(|id| matches!(id.kind(), ValueKind::String | ValueKind::Number))
                 .map(|id| id.to_string())
                 .ok_or_else(|| {
                     Error::new(
                         ErrorKind::InvalidOperation,
-                        "a route parameter given a map uses its `id`, which this one doesn't have",
+                        format!(
+                            "a route parameter given a map uses its `{}`, which this one doesn't have",
+                            field.unwrap_or("id")
+                        ),
                     )
                 }),
             kind => Err(Error::new(
