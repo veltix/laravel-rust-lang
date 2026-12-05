@@ -49,7 +49,8 @@ async fn english_url_serves_with_english_locale(app: Application) {
 
 #[laravel::test(app = app)]
 async fn canonical_url_is_registered_with_the_real_handler(app: Application) {
-    app.get("/products/5").await.assert_ok();
+    // A canonical POST is served by the real handler; GET redirects (see tests/canonical.rs).
+    app.get("/products/5").await.assert_redirect_to("/tooted/5");
 }
 
 #[laravel::test(app = app)]

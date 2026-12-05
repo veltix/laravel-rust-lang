@@ -1,3 +1,4 @@
+mod canonical;
 mod localized;
 pub(crate) mod registry;
 mod variant;

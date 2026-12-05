@@ -5,6 +5,7 @@ use laravel::http::{IntoMiddleware, Method, Middleware, MiddlewareGroup, Next, R
 use laravel::routing::{Handler, RouteHandler, Router};
 
 use super::Variant;
+use super::canonical::{Canonical, DetectOnRoot};
 use super::registry::{self, Builder, MAX_LOCALES, dispatch_locale_index};
 use crate::config::LangConfig;
 use crate::format::Entry;
@@ -146,11 +147,38 @@ fn register<H, T, R>(
         .map(|locale| (locale.clone(), localized_uri(&canonical, locale, config)))
         .collect();
 
+    let shares_canonical: Vec<bool> = uris.iter().map(|(_, localized)| *localized == canonical).collect();
+    let build: Builder = {
+        let handler = handler.clone();
+        let shares_canonical = shares_canonical.clone();
+        Arc::new(move |index, positional, named| {
+            if shares_canonical.get(index) == Some(&true) {
+                return registry::url(handler.clone(), positional, named);
+            }
+            dispatch_locale_index!(
+                index,
+                N => registry::url(Variant::<H, N>(handler.clone()), positional, named),
+                _ => Err(laravel::abort_with(500, format!("laravel-lang: no locale has index {index}"))),
+            )
+        })
+    };
+
     // An untranslated route in an unprefixed default locale has the canonical URI, so that
     // locale shares the canonical route instead of registering it twice.
     let route = router.on(methods, &canonical, handler.clone());
     if let Some((locale, _)) = uris.iter().find(|(_, localized)| *localized == canonical) {
+        if canonical == "/" && config.detect_on_root {
+            route.middleware(DetectOnRoot {
+                config: config.clone(),
+                build: Arc::clone(&build),
+            });
+        }
         route.middleware(UseLocale(locale.clone()));
+    } else {
+        route.middleware(Canonical {
+            config: config.clone(),
+            build: Arc::clone(&build),
+        });
     }
     route.middleware(middleware.clone());
 
@@ -166,17 +194,6 @@ fn register<H, T, R>(
         }, _ => {});
     }
 
-    let shares_canonical: Vec<bool> = uris.iter().map(|(_, localized)| *localized == canonical).collect();
-    let build: Builder = Arc::new(move |index, positional, named| {
-        if shares_canonical.get(index) == Some(&true) {
-            return registry::url(handler.clone(), positional, named);
-        }
-        dispatch_locale_index!(
-            index,
-            N => registry::url(Variant::<H, N>(handler.clone()), positional, named),
-            _ => Err(laravel::abort_with(500, format!("laravel-lang: no locale has index {index}"))),
-        )
-    });
     registry::record(std::any::TypeId::of::<H>(), &canonical, uris, build);
 }
 

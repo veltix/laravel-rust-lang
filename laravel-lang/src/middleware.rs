@@ -26,21 +26,31 @@ pub async fn resolve_locale(request: Request, next: Next) -> Response {
         return next.run(request).await;
     };
 
-    let locale = choose(&request, &config).await;
+    let locale = negotiated_locale(&request, &config).await;
     let _ = set_locale(&locale);
     next.run(request).await
 }
 
-async fn choose(request: &Request, config: &LangConfig) -> String {
-    let remembered = request
+/// The locale the Phase 1 chain picks for a request: session, then [`PreferredLocale`], then
+/// `Accept-Language`, then the default.
+pub(crate) async fn negotiated_locale(request: &Request, config: &LangConfig) -> String {
+    match session_locale(request, config) {
+        Some(locale) => locale,
+        None => detected_locale(request, config).await,
+    }
+}
+
+/// The supported locale remembered in the session by an explicit choice.
+pub(crate) fn session_locale(request: &Request, config: &LangConfig) -> Option<String> {
+    request
         .session()
         .ok()
         .and_then(|session| session.get::<String>(SESSION_KEY))
-        .filter(|locale| config.supports(locale));
-    if let Some(locale) = remembered {
-        return locale;
-    }
+        .filter(|locale| config.supports(locale))
+}
 
+/// The locale for a visitor without a remembered choice: the hook, the browser, the default.
+pub(crate) async fn detected_locale(request: &Request, config: &LangConfig) -> String {
     // An unbound contract is an error from the container, and means "no hook".
     if let Ok(hook) = laravel::resolve::<dyn PreferredLocale>().await
         && let Some(locale) = hook
