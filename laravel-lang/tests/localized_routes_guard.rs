@@ -2,6 +2,7 @@
 
 mod support;
 
+use laravel::prelude::Params;
 use laravel_lang::routing::LocalizedRoutes;
 
 pub async fn shared_handler() -> &'static str {
@@ -52,4 +53,44 @@ async fn localized_inside_prefix_fails_boot() {
         error.contains("prefixed_handler") && error.contains("`/tooted`"),
         "{error}"
     );
+}
+
+pub async fn partial() -> &'static str {
+    "partial"
+}
+pub async fn suffixed(Params(name): Params<String>) -> String {
+    name
+}
+pub async fn optional() -> &'static str {
+    "optional"
+}
+pub async fn wildcard() -> &'static str {
+    "wildcard"
+}
+pub async fn field() -> &'static str {
+    "field"
+}
+
+#[laravel::test]
+async fn placeholder_shapes_boot() {
+    let app = support::configure()
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.localized(|route| {
+                    route.get("/posts/post-{id}", partial);
+                    route.get("/files/file-{name}", suffixed);
+                    route.get("/maybe/{x?}", optional);
+                    route.get("/{{draft}}/{id}", escaped);
+                    route.get("/rest/{*x}", wildcard);
+                    route.get("/articles/{post:slug}", field);
+                });
+            });
+        })
+        .create();
+
+    app.boot().await.unwrap();
+}
+
+pub async fn escaped() -> &'static str {
+    "escaped"
 }

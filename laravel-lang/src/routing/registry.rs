@@ -172,21 +172,35 @@ pub(crate) fn check(application: u64) -> Result<(), String> {
     Ok(())
 }
 
-/// A URI with each placeholder filled in: the values in order, and the resulting path.
+/// A URI with each placeholder filled in, wherever it sits in a segment: the values in order,
+/// and the path the framework builds. `{{` and `}}` are literal braces.
 fn filled(uri: &str) -> (Vec<String>, String) {
     let mut values = Vec::new();
-    let path: Vec<&str> = uri
-        .split('/')
-        .map(|part| {
-            if part.starts_with('{') {
-                values.push("x".to_owned());
-                "x"
-            } else {
-                part
+    let mut path = String::new();
+    let mut chars = uri.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '{' if chars.peek() == Some(&'{') => {
+                chars.next();
+                path.push('{');
             }
-        })
-        .collect();
-    (values, path.join("/"))
+            '}' if chars.peek() == Some(&'}') => {
+                chars.next();
+                path.push('}');
+            }
+            '{' => {
+                for inner in chars.by_ref() {
+                    if inner == '}' {
+                        break;
+                    }
+                }
+                values.push("x".to_owned());
+                path.push('x');
+            }
+            _ => path.push(c),
+        }
+    }
+    (values, path)
 }
 
 /// The path of an absolute URL, without its query or fragment.
