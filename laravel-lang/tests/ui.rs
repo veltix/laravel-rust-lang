@@ -9,5 +9,6 @@ fn ui() {
     cases.compile_fail("tests/ui/missing_param.rs");
     cases.compile_fail("tests/ui/unused_param.rs");
     cases.compile_fail("tests/ui/plural_needs_count.rs");
+    cases.compile_fail("tests/ui/route_duplicate_locale.rs");
     cases.pass("tests/ui/namespaced_key_compiles.rs");
 }

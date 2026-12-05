@@ -9,6 +9,7 @@ mod locale;
 mod middleware;
 mod provider;
 pub mod routing;
+pub mod url;
 
 pub use catalog::{LangFiles, add_namespace, resolve};
 pub use config::LangConfig;
@@ -17,7 +18,9 @@ pub use frontend::inertia_props;
 #[doc(hidden)]
 pub use lang::{__count, __translate, Count};
 pub use lang::{choice, get, has, locale, set_locale, with_locale};
-pub use laravel_lang_macros::{lang_files, t};
+#[doc(hidden)]
+pub use laravel as __laravel;
+pub use laravel_lang_macros::{lang_files, redirect, route, t};
 pub use middleware::{PreferredLocale, negotiate, resolve_locale};
 pub use provider::LangServiceProvider;
 

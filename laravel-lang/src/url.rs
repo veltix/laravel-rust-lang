@@ -1,0 +1,84 @@
+//! The functions behind the [`route!`](crate::route) and [`redirect!`](crate::redirect) macros.
+
+use std::any::TypeId;
+
+use laravel::http::Redirect;
+use laravel::routing::RouteHandler;
+use laravel::url::RouteParams;
+
+use crate::routing::Variant;
+use crate::routing::registry::{self, Registration, dispatch_locale_index};
+
+/// The URL of `handler`'s route in `locale`, else the current locale, for a handler registered
+/// in [`localized`](crate::routing::LocalizedRoutes::localized); the framework's URL otherwise.
+///
+/// # Errors
+///
+/// Fails with a `500` when the handler has no URL in the locale, or when
+/// [`laravel::url::route`] fails.
+#[doc(hidden)]
+#[track_caller]
+pub fn __route<H, T>(handler: H, locale: Option<&str>, params: impl RouteParams) -> laravel::Result<String>
+where
+    H: RouteHandler<T> + Copy + 'static,
+{
+    match target::<H>(locale)? {
+        Registration::Canonical => laravel::url::route(handler, params),
+        Registration::Variant(index) => dispatch_locale_index!(
+            index,
+            N => laravel::url::route(Variant::<H, N>(handler), params),
+            _ => Err(no_url(&format!("index {index}"))),
+        ),
+    }
+}
+
+/// A redirect to the URL [`__route`] builds. As with [`Redirect::route`], a URL that can't be
+/// built makes the response that error.
+#[doc(hidden)]
+#[track_caller]
+pub fn __redirect<H, T>(handler: H, locale: Option<&str>, params: impl RouteParams) -> Redirect
+where
+    H: RouteHandler<T> + Copy + 'static,
+{
+    match target::<H>(locale) {
+        Ok(Registration::Canonical) => Redirect::route(handler, params),
+        Ok(Registration::Variant(index)) => dispatch_locale_index!(
+            index,
+            N => Redirect::route(Variant::<H, N>(handler), params),
+            _ => failed_redirect(&no_url(&format!("index {index}"))),
+        ),
+        Err(error) => failed_redirect(&error),
+    }
+}
+
+/// Which registration builds the URL: the handler itself unless `localized` registered it.
+#[track_caller]
+fn target<H: 'static>(locale: Option<&str>) -> laravel::Result<Registration> {
+    let current;
+    let locale = match locale {
+        Some(locale) => locale,
+        None => {
+            current = crate::locale();
+            &current
+        }
+    };
+    match registry::registration(TypeId::of::<H>(), locale) {
+        None => Ok(Registration::Canonical),
+        Some(Some(registration)) => Ok(registration),
+        Some(None) => Err(no_url(&format!("`{locale}`"))),
+    }
+}
+
+#[track_caller]
+fn no_url(locale: &str) -> laravel::Error {
+    laravel::Error::msg(format!(
+        "laravel-lang: the route has no localized URL for locale {locale}"
+    ))
+}
+
+/// `Redirect` can't hold an error from outside the framework, but a `Location` that isn't a
+/// valid header value makes its response a reported `500` naming the target, as
+/// `Redirect::route`'s errors do.
+fn failed_redirect(error: &laravel::Error) -> Redirect {
+    Redirect::to(format!("\n{error}"))
+}

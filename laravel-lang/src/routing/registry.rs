@@ -45,6 +45,7 @@ pub(crate) enum LocaleMatch {
 pub(crate) type Builder = Arc<dyn Fn(usize, &[String], &[(String, String)]) -> laravel::Result<String> + Send + Sync>;
 
 struct Localized {
+    canonical: String,
     /// Locale and URI pattern, in `LANG_LOCALES` order.
     uris: Vec<(String, String)>,
     build: Builder,
@@ -76,7 +77,35 @@ pub(crate) fn record(handler: TypeId, canonical: &str, uris: Vec<(String, String
         .patterns
         .entry(canonical.to_owned())
         .or_insert((handler, LocaleMatch::Canonical));
-    registry.handlers.entry(handler).or_insert(Localized { uris, build });
+    registry.handlers.entry(handler).or_insert(Localized {
+        canonical: canonical.to_owned(),
+        uris,
+        build,
+    });
+}
+
+/// Which registration serves a localized handler in a locale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Registration {
+    /// The handler itself, at the canonical URI the locale shares.
+    Canonical,
+    /// `Variant<H, N>` with `N` the locale's index.
+    Variant(usize),
+}
+
+/// How a handler is localized in `locale`: `None` when `localized` didn't register the handler,
+/// `Some(None)` when it has no URL in that locale.
+pub(crate) fn registration(handler: TypeId, locale: &str) -> Option<Option<Registration>> {
+    read(|registry| {
+        let found = registry.handlers.get(&handler)?;
+        Some(found.uris.iter().position(|(l, _)| l == locale).map(|index| {
+            if found.uris[index].1 == found.canonical {
+                Registration::Canonical
+            } else {
+                Registration::Variant(index)
+            }
+        }))
+    })
 }
 
 /// The URI pattern a localized handler has in `locale`.

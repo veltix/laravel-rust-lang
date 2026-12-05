@@ -1,4 +1,5 @@
 mod check;
+mod route;
 mod translate;
 
 use std::fs;
@@ -42,6 +43,42 @@ use proc_macro::{TokenStream, TokenTree};
 #[proc_macro]
 pub fn t(input: TokenStream) -> TokenStream {
     translate::expand(input.into()).into()
+}
+
+/// Builds a route's URL, in the current locale for a handler registered in
+/// `laravel_lang::routing::LocalizedRoutes::localized`.
+///
+/// Takes the framework's `route!` arguments, plus an optional `locale = expr` in any position
+/// that picks the URL's locale. Other handlers get the framework's URL. Import it explicitly,
+/// so it wins over the prelude's glob import of the framework's macro:
+///
+/// ```ignore
+/// use laravel::prelude::*;
+/// use laravel_lang::{redirect, route};
+///
+/// route!(products::show, 5)?;                   // `/tooted/5` in `et`, `/en/products/5` in `en`
+/// route!(products::show, 5, locale = "en")?;    // `/en/products/5`
+/// route!(products::show, product = 5, tab = "x")?;
+/// ```
+///
+/// Returns `laravel::Result<String>`, failing for a locale with no localized URL. A route
+/// parameter named `locale` is passed as `r#locale = value`.
+#[proc_macro]
+pub fn route(input: TokenStream) -> TokenStream {
+    route::expand(input.into(), "__route").into()
+}
+
+/// Builds a `laravel::http::Redirect` to a route, as [`route!`] builds its URL.
+///
+/// ```ignore
+/// redirect!(products::index)
+/// redirect!(products::show, 5, locale = "en").with("status", "Saved!")
+/// ```
+///
+/// When the URL can't be built, the response is that error, as with `Redirect::route`.
+#[proc_macro]
+pub fn redirect(input: TokenStream) -> TokenStream {
+    route::expand(input.into(), "__redirect").into()
 }
 
 /// Embeds every `.json` file under a directory (relative to the calling crate's
