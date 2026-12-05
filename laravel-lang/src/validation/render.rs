@@ -1,9 +1,12 @@
 //! Renders the framework's validation errors in the current locale.
 
-use laravel::http::{IntoResponse, Json, Next, Redirect, Request, Response, StatusCode, middleware};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use laravel::http::{IntoResponse, Json, Next, Request, Response, StatusCode, middleware};
 use laravel::str::Str;
 use laravel::validation::InvalidInput;
-use serde_json::json;
+use laravel::view::view;
+use serde_json::{Value, json};
 
 use super::catalog::Templates;
 use super::matcher::{Captures, match_message};
@@ -17,9 +20,17 @@ struct FieldMessage<'e> {
     matched: Option<(&'static str, Captures)>,
 }
 
-/// An `errors().render(..)` hook for `InvalidInput`: the framework's `422` rendering (JSON, or a
-/// redirect back with the errors and old input) with every message in the current locale. Returns
-/// `None`, leaving the framework's English, when the locale words messages as the framework does.
+tokio::task_local! {
+    /// The translated errors a validation redirect flashes, keyed by form, as the renderer leaves
+    /// them for [`translate_flashed_errors`].
+    static FLASHED: Arc<Mutex<Option<Value>>>;
+}
+
+/// An `errors().render(..)` hook for `InvalidInput`: the framework's `422` rendering with every
+/// message in the current locale. It renders the JSON response itself. A redirect back is the
+/// framework's own, which flashes the old input without the request's password fields, and
+/// [`translate_flashed_errors`] swaps in the translated errors. Returns `None`, leaving the
+/// framework's English, when the locale words messages as the framework does.
 pub(crate) fn render_invalid_input(error: &InvalidInput, request: &Request, status: StatusCode) -> Option<Response> {
     if status != StatusCode::UNPROCESSABLE_ENTITY {
         return None;
@@ -39,26 +50,27 @@ pub(crate) fn render_invalid_input(error: &InvalidInput, request: &Request, stat
         let body = json!({ "message": summary(&translated, &templates), "errors": translated });
         return Some((status, Json(body)).into_response());
     }
-    Some(
-        Redirect::back()
-            .with_errors(translated)
-            .with_input(request)
-            .into_response(),
-    )
+    // `View::with_errors` keys the errors by the form the framework's redirect flashes them under.
+    let flashed = view("laravel_lang::errors", ())
+        .with_errors(&translated)
+        .data()
+        .get("form_errors")
+        .cloned();
+    let _ = FLASHED.try_with(|slot| *slot.lock().unwrap_or_else(PoisonError::into_inner) = flashed);
+    None
 }
 
-/// Reads a JSON body that a page will be redirected back from, such as an Inertia form's, so
-/// [`render_invalid_input`] can flash it as old input. The framework reads form bodies before
-/// errors are rendered, but a JSON body only inside the handler, out of a renderer's reach.
+/// Flashes the errors [`render_invalid_input`] translated with the framework's validation
+/// redirect, after the English errors it flashes, so the session keeps the translated ones.
 #[middleware]
-pub(crate) async fn load_json_form_input(mut request: Request, next: Next) -> laravel::Result<Response> {
-    let is_json = request
-        .header("content-type")
-        .is_some_and(|content_type| content_type.starts_with("application/json"));
-    if is_json && !request.expects_json() {
-        request.load_input().await?;
+pub(crate) async fn translate_flashed_errors(request: Request, next: Next) -> Response {
+    let slot = Arc::new(Mutex::new(None));
+    let response = FLASHED.scope(Arc::clone(&slot), next.run(request)).await;
+    let flashed = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+    match flashed {
+        Some(errors) if response.status().is_redirection() => response.with("errors", errors),
+        _ => response,
     }
-    Ok(next.run(request).await)
 }
 
 fn translate(error: &InvalidInput, templates: &Templates<'_>, locale: &str) -> InvalidInput {

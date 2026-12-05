@@ -45,7 +45,7 @@ impl ServiceProvider for LangServiceProvider {
         app.middleware().web(|web| {
             web.append(resolve_locale);
             web.append(hreflang);
-            web.append(crate::validation::load_json_form_input);
+            web.append(crate::validation::translate_flashed_errors);
             web.append(crate::authorization::translate_unauthorized);
         });
         app.middleware().api(|api| {

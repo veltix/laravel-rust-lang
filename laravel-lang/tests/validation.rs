@@ -1,4 +1,5 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::hash::Password;
 use laravel::prelude::*;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -43,6 +44,30 @@ struct Signup {
     email: String,
 }
 
+#[laravel::input]
+struct Account {
+    #[validate(required)]
+    secret: Password,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+struct Vault {
+    #[validate(required, email)]
+    email: String,
+    #[validate(required)]
+    pin: Password,
+    account: Account,
+}
+
+async fn open_vault(Valid(_vault): Valid<Vault>) -> &'static str {
+    "opened"
+}
+
+async fn sign_up_taken(Valid(_signup): Valid<Signup>) -> laravel::Result<&'static str> {
+    laravel::validation::invalid!(email => "The email field is required.");
+}
+
 async fn store(Valid(_booking): Valid<Booking>) -> &'static str {
     "booked"
 }
@@ -56,6 +81,8 @@ fn routes(builder: ApplicationBuilder) -> ApplicationBuilder {
         routing.web(|route| {
             route.post("/bookings", store);
             route.post("/signup", sign_up);
+            route.post("/vault", open_vault);
+            route.post("/signup/taken", sign_up_taken);
         });
         routing.api(|route| {
             route.post("/bookings", store);
@@ -313,6 +340,24 @@ async fn named_form_errors_survive(app: Application) {
 }
 
 #[laravel::test(app = create)]
+async fn handler_errors_go_to_the_validated_form(app: Application) {
+    let response = app
+        .post("/signup/taken")
+        .from("/signup")
+        .header("accept-language", "et")
+        .form(json!({ "email": "taken@example.com" }))
+        .await;
+
+    response.assert_redirect_back();
+    assert_eq!(
+        errors(&response, "signup"),
+        json!({ "email": ["Väli e-posti aadress on kohustuslik."] })
+    );
+    assert_eq!(errors(&response, "default"), Value::Null);
+    response.assert_session_has_input("email", "taken@example.com");
+}
+
+#[laravel::test(app = create)]
 async fn api_locale_from_accept_language(app: Application) {
     let request = |language: Option<&str>| {
         let request = app.post("/api/bookings");
@@ -337,4 +382,43 @@ async fn api_locale_from_accept_language(app: Application) {
     request(None)
         .await
         .assert_json_path("message", "Väli e-posti aadress on kohustuslik.");
+}
+
+#[laravel::test(app = create)]
+async fn password_fields_are_never_flashed_as_old_input(app: Application) {
+    let plain = create_without_lang();
+    let body = json!({ "email": "bad", "pin": "123456secret", "account": { "secret": "hunter2secret" } });
+
+    let form = |app: &Application| {
+        app.post("/vault")
+            .from("/vault")
+            .header("accept-language", "et")
+            .form(json!({ "email": "bad", "pin": "123456secret" }))
+    };
+    let inertia = |app: &Application| {
+        app.post("/vault")
+            .from("/vault")
+            .header("x-inertia", "true")
+            .header("accept-language", "et")
+            .json(body.clone())
+            .header("accept", "text/html, application/xhtml+xml")
+    };
+
+    for (translated, framework) in [
+        (form(&app).await, form(&plain).await),
+        (inertia(&app).await, inertia(&plain).await),
+    ] {
+        translated.assert_redirect_back();
+        let old_input = translated.session("_old_input").cloned().unwrap_or(Value::Null);
+        assert_eq!(old_input["email"], "bad");
+        assert!(
+            !old_input.to_string().contains("secret"),
+            "flashed passwords: {old_input}"
+        );
+        assert_eq!(translated.session("_old_input"), framework.session("_old_input"));
+        assert_eq!(
+            errors(&translated, "default")["email"],
+            json!(["Väli e-posti aadress peab olema kehtiv e-posti aadress."])
+        );
+    }
 }
