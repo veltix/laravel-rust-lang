@@ -54,5 +54,10 @@
 
     { "locale": "en", "entry": { "one": "only one" }, "params": {}, "count": 5, "expected": "k" },
     { "locale": "en", "entry": { "one": "only one" }, "params": {}, "count": null, "expected": "k" },
-    { "locale": "en", "entry": null, "params": {}, "count": null, "expected": "k" }
+    { "locale": "en", "entry": null, "params": {}, "count": null, "expected": "k" },
+    { "locale": "en", "entry": { "one": "", "other": "x" }, "params": {}, "count": 1, "expected": "k" },
+    { "locale": "en", "entry": { "one": "", "other": "x" }, "params": {}, "count": 2, "expected": "x" },
+    { "locale": "en", "entry": { "other": ":v" }, "params": { "v": "" }, "count": 2, "expected": "k" },
+    { "locale": "en", "entry": "", "params": {}, "count": null, "expected": "" },
+    { "locale": "en", "entry": "", "params": {}, "count": 3, "expected": "" }
 ]

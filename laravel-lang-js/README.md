@@ -11,6 +11,8 @@ t('greeting', { name: 'Mari' });
 choice('cart.items', 3); // :count is filled in
 ```
 
+`count` must be an integer (the Rust side takes an `i64`; non-integers have no equivalent). A plural entry that formats to an empty string returns the key, as in Rust; a plain empty string stays empty.
+
 Framework-free: `createTranslator(lang)` from `laravel-lang`. `react` and `@inertiajs/react` are optional peer dependencies, needed only for `laravel-lang/react`.
 
 ## Packaging

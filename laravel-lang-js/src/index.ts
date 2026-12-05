@@ -25,7 +25,8 @@ export interface Translator {
     alternates: Alternate[];
 }
 
-/** Mirrors `format.rs` in the laravel-lang crate: keep the two in step (see formatting.json). */
+/** `count` must be an integer: the Rust side takes an `i64`, so non-integers have no equivalent.
+ * Mirrors `format.rs` in the laravel-lang crate: keep the two in step (see formatting.json). */
 export function createTranslator(lang: LangProps): Translator {
     const messages = new Map(Object.entries(lang.messages));
     const rules = pluralRules(lang.locale);
@@ -35,14 +36,17 @@ export function createTranslator(lang: LangProps): Translator {
         if (entry === undefined) return key;
 
         let text: string | undefined;
-        if (typeof entry === 'string') {
+        const isPlural = typeof entry !== 'string';
+        if (!isPlural) {
             text = entry;
         } else {
             const category = count === null ? 'other' : (rules?.select(Math.abs(count)) ?? 'other');
             text = entry[category as PluralCategory] ?? entry.other;
             if (text === undefined) return key;
         }
-        return replacePlaceholders(text, candidates(params, count));
+        const out = replacePlaceholders(text, candidates(params, count));
+        // Like the Rust side, a plural that formats to nothing falls back to the key.
+        return out === '' && isPlural ? key : out;
     }
 
     return {
