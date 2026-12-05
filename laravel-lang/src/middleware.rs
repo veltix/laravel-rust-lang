@@ -6,7 +6,7 @@ use laravel::http::{Next, Request, Response, middleware};
 use crate::config::LangConfig;
 use crate::locale::{set_locale, with_config};
 
-const SESSION_KEY: &str = "laravel_lang.locale";
+pub(crate) const SESSION_KEY: &str = "laravel_lang.locale";
 
 /// An optional application hook, such as a signed-in user's saved language.
 /// Bind it as a trait contract with `app.singleton_as`.

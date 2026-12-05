@@ -1,0 +1,266 @@
+//! What [`localized`](super::LocalizedRoutes::localized) registered: each handler's URI per
+//! locale, and how to build its URLs. Process-wide, since one application runs per process.
+
+use std::any::TypeId;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, PoisonError, RwLock};
+
+use laravel::context::Context;
+use laravel::routing::RouteHandler;
+use laravel::url::__private::{box_param, positional as positional_params};
+
+/// Locale indexes are const generics on [`Variant`](super::Variant), so their number is fixed.
+pub(crate) const MAX_LOCALES: usize = 16;
+
+/// Runs `$body` with `$n` bound to `$index` as a `const usize`, for `$index` below
+/// [`MAX_LOCALES`], else `$otherwise`.
+macro_rules! dispatch_locale_index {
+    ($index:expr, $n:ident => $body:expr, _ => $otherwise:expr $(,)?) => {
+        $crate::routing::registry::dispatch_locale_index!(
+            @arms $index, $n, $body, $otherwise; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
+        )
+    };
+    (@arms $index:expr, $n:ident, $body:expr, $otherwise:expr; $($i:literal)*) => {
+        match $index {
+            $($i => {
+                const $n: usize = $i;
+                $body
+            })*
+            _ => $otherwise,
+        }
+    };
+}
+pub(crate) use dispatch_locale_index;
+
+/// Which registration a URI pattern belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LocaleMatch {
+    /// A locale's own URL.
+    Locale(String),
+    /// The canonical URL, which no locale shares.
+    Canonical,
+}
+
+/// Builds a handler's URL for a locale index from positional or named string parameters.
+pub(crate) type Builder = Arc<dyn Fn(usize, &[String], &[(String, String)]) -> laravel::Result<String> + Send + Sync>;
+
+struct Localized {
+    /// Locale and URI pattern, in `LANG_LOCALES` order.
+    uris: Vec<(String, String)>,
+    build: Builder,
+}
+
+#[derive(Default)]
+struct Registry {
+    handlers: HashMap<TypeId, Localized>,
+    patterns: HashMap<String, (TypeId, LocaleMatch)>,
+}
+
+static REGISTRY: LazyLock<RwLock<Registry>> = LazyLock::new(RwLock::default);
+
+fn read<R>(f: impl FnOnce(&Registry) -> R) -> R {
+    f(&REGISTRY.read().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// Records a localized route. A pattern already recorded, such as a `POST` route on a `GET`
+/// route's URI, keeps its first handler.
+pub(crate) fn record(handler: TypeId, canonical: &str, uris: Vec<(String, String)>, build: Builder) {
+    let mut registry = REGISTRY.write().unwrap_or_else(PoisonError::into_inner);
+    for (locale, uri) in &uris {
+        registry
+            .patterns
+            .entry(uri.clone())
+            .or_insert_with(|| (handler, LocaleMatch::Locale(locale.clone())));
+    }
+    registry
+        .patterns
+        .entry(canonical.to_owned())
+        .or_insert((handler, LocaleMatch::Canonical));
+    registry.handlers.entry(handler).or_insert(Localized { uris, build });
+}
+
+/// The URI pattern a localized handler has in `locale`.
+#[allow(dead_code, reason = "used by the route! macro and the language switcher")]
+pub(crate) fn uri(handler: TypeId, locale: &str) -> Option<String> {
+    read(|registry| {
+        registry
+            .handlers
+            .get(&handler)?
+            .uris
+            .iter()
+            .find(|(l, _)| l == locale)
+            .map(|(_, uri)| uri.clone())
+    })
+}
+
+/// Whether a matched route's pattern is a locale's URL or the canonical one. `None` for routes
+/// outside `localized`.
+#[allow(dead_code, reason = "used by the canonical redirect and the language switcher")]
+pub(crate) fn locale_of_pattern(uri_pattern: &str) -> Option<LocaleMatch> {
+    read(|registry| registry.patterns.get(uri_pattern).map(|(_, found)| found.clone()))
+}
+
+/// The index of `locale` in `LANG_LOCALES`, when it has a localized URL.
+#[allow(dead_code, reason = "used by the route! macro")]
+pub(crate) fn locale_index(locale: &str) -> Option<usize> {
+    crate::locale::with_config(|config| config.locales.iter().position(|l| l == locale))
+        .flatten()
+        .filter(|index| *index < MAX_LOCALES)
+}
+
+/// The URL of a localized handler in the locale at `locale_index`. Parameters are positional
+/// or named, not both.
+///
+/// # Errors
+///
+/// Fails with a `500` outside the application, for a handler `localized` didn't register, or
+/// when [`laravel::url::route`] fails.
+#[allow(dead_code, reason = "used by the route! macro")]
+pub(crate) fn url_for_strings(
+    handler: TypeId,
+    locale_index: usize,
+    positional: Vec<String>,
+    named: Vec<(String, String)>,
+) -> laravel::Result<String> {
+    let build = read(|registry| registry.handlers.get(&handler).map(|found| Arc::clone(&found.build)))
+        .ok_or_else(|| laravel::abort_with(500, "laravel-lang: the handler has no localized routes"))?;
+    build(locale_index, &positional, &named)
+}
+
+/// Every locale's URL for the route with `pattern`, filled with the current request's `params`.
+#[allow(dead_code, reason = "used by hreflang alternates and the language switcher")]
+pub(crate) fn alternates_for_pattern(
+    pattern: &str,
+    params: &[(String, String)],
+) -> Option<Vec<(String, laravel::Result<String>)>> {
+    let (locales, build) = read(|registry| {
+        let (handler, _) = registry.patterns.get(pattern)?;
+        let found = registry.handlers.get(handler)?;
+        let locales: Vec<String> = found.uris.iter().map(|(locale, _)| locale.clone()).collect();
+        Some((locales, Arc::clone(&found.build)))
+    })?;
+    Some(
+        locales
+            .into_iter()
+            .enumerate()
+            .map(|(index, locale)| (locale, build(index, &[], params)))
+            .collect(),
+    )
+}
+
+/// The URL of `handler`'s route, from positional or named string parameters.
+pub(crate) fn url<H: RouteHandler<T>, T>(
+    handler: H,
+    positional: &[String],
+    named: &[(String, String)],
+) -> laravel::Result<String> {
+    if Context::current().is_none() {
+        return Err(laravel::abort_with(
+            500,
+            "laravel-lang: localized URLs are only available inside the application",
+        ));
+    }
+    if named.is_empty() {
+        let params = positional_params(positional.iter().map(|value| box_param(value.as_str())).collect());
+        return laravel::url::route(handler, params);
+    }
+    if !positional.is_empty() {
+        return Err(laravel::abort_with(
+            500,
+            "laravel-lang: route parameters are either positional or named, not both",
+        ));
+    }
+    let named: Vec<(&str, &str)> = named
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .collect();
+    laravel::url::route(handler, named)
+}
+
+#[cfg(test)]
+mod tests {
+    use laravel::Application;
+    use laravel::prelude::*;
+
+    use super::*;
+    use crate::routing::LocalizedRoutes;
+
+    pub async fn show(Params(id): Params<String>) -> String {
+        id
+    }
+
+    pub async fn untranslated() {}
+
+    fn type_id<H: 'static>(_: &H) -> TypeId {
+        TypeId::of::<H>()
+    }
+
+    fn app() -> Application {
+        Application::configure()
+            .for_testing(env!("CARGO_MANIFEST_DIR"))
+            .with_providers(|providers| {
+                providers.add(crate::LangServiceProvider::new(crate::lang_files!(
+                    "tests/fixtures/lang"
+                )));
+            })
+            .with_routing(|routing, _| {
+                routing.web(|route| {
+                    route.localized(|route| {
+                        route.get("/products/{id}", show);
+                        route.get("/x", untranslated);
+                    });
+                });
+            })
+            .create()
+    }
+
+    #[test]
+    fn records_each_locale_uri_and_pattern() {
+        let _app = app();
+
+        assert_eq!(uri(type_id(&show), "et").as_deref(), Some("/tooted/{id}"));
+        assert_eq!(uri(type_id(&show), "en").as_deref(), Some("/en/products/{id}"));
+        assert_eq!(uri(type_id(&untranslated), "et").as_deref(), Some("/x"));
+        assert_eq!(
+            locale_of_pattern("/tooted/{id}"),
+            Some(LocaleMatch::Locale("et".into()))
+        );
+        assert_eq!(locale_of_pattern("/products/{id}"), Some(LocaleMatch::Canonical));
+        assert_eq!(locale_of_pattern("/x"), Some(LocaleMatch::Locale("et".into())));
+        assert_eq!(locale_of_pattern("/nope"), None);
+    }
+
+    #[tokio::test]
+    async fn builds_urls_per_locale_index() {
+        let app = app();
+        app.boot().await.unwrap();
+
+        app.scope(async || {
+            let et = url_for_strings(type_id(&show), 0, vec!["kõik asjad".into()], vec![]).unwrap();
+            assert!(et.ends_with("/tooted/k%C3%B5ik%20asjad"), "{et}");
+            let en = url_for_strings(type_id(&show), 1, vec![], vec![("id".into(), "5".into())]).unwrap();
+            assert!(en.ends_with("/en/products/5"), "{en}");
+            let shared = url_for_strings(type_id(&untranslated), 0, vec![], vec![]).unwrap();
+            assert!(shared.ends_with("/x"), "{shared}");
+            assert!(url_for_strings(type_id(&show), 16, vec!["5".into()], vec![]).is_err());
+            assert_eq!(locale_index("en"), Some(1));
+            assert_eq!(locale_index("fr"), None);
+
+            let alternates = alternates_for_pattern("/tooted/{id}", &[("id".into(), "5".into())]).unwrap();
+            let alternates: Vec<(String, String)> = alternates
+                .into_iter()
+                .map(|(locale, url)| (locale, url.unwrap()))
+                .collect();
+            assert_eq!(alternates[0].0, "et");
+            assert!(alternates[0].1.ends_with("/tooted/5"), "{alternates:?}");
+            assert_eq!(alternates[1].0, "en");
+            assert!(alternates[1].1.ends_with("/en/products/5"), "{alternates:?}");
+        })
+        .await;
+    }
+
+    #[test]
+    fn urls_need_the_application() {
+        assert!(url(show, &["5".into()], &[]).is_err());
+    }
+}

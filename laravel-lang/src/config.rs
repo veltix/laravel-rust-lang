@@ -1,5 +1,7 @@
 use laravel::config::Section;
 
+use crate::routing::registry::MAX_LOCALES;
+
 #[derive(Debug, Clone, Section)]
 pub struct LangConfig {
     /// The locale used when a request does not choose one.
@@ -36,6 +38,12 @@ impl LangConfig {
     pub(crate) fn validate(&self) -> Result<(), String> {
         if self.locales.is_empty() {
             return Err("LANG_LOCALES must list at least one locale".into());
+        }
+        if self.locales.len() > MAX_LOCALES {
+            return Err(format!(
+                "LANG_LOCALES lists {} locales; laravel-lang supports at most {MAX_LOCALES}.",
+                self.locales.len()
+            ));
         }
         for (setting, locale) in [("default", &self.default_locale), ("fallback", &self.fallback_locale)] {
             if !self.supports(locale) {

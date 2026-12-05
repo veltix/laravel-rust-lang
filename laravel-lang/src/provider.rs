@@ -25,6 +25,9 @@ impl ServiceProvider for LangServiceProvider {
 
     fn register(&self, app: &mut Registrar) {
         catalog::set_app_files(self.files);
+        if let Some(config) = app.config().get::<LangConfig>() {
+            crate::routing::remember_config(config.clone());
+        }
         #[cfg(feature = "minijinja")]
         app.views().minijinja(crate::frontend::register);
         app.middleware().web(|web| {

@@ -28,11 +28,11 @@ fn app() -> Application {
             routing
                 .web(|route| {
                     route.get("/products/{id}", show);
-                    route.get("/en/products/{id}", Variant(show));
-                    route.get("/tooted/{id}", Variant(show));
+                    route.get("/en/products/{id}", Variant::<_, 1>(show));
+                    route.get("/tooted/{id}", Variant::<_, 0>(show));
                     route.get("/link", link);
                     route.post("/items", store);
-                    route.post("/en/items", Variant(store));
+                    route.post("/en/items", Variant::<_, 1>(store));
                 })
                 .health("/up");
         })

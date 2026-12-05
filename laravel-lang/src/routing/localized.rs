@@ -1,0 +1,231 @@
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use laravel::http::{IntoMiddleware, Method, Middleware, MiddlewareGroup, Next, Request, Response};
+use laravel::routing::{Handler, RouteHandler, Router};
+
+use super::Variant;
+use super::registry::{self, Builder, MAX_LOCALES, dispatch_locale_index};
+use crate::config::LangConfig;
+use crate::format::Entry;
+use crate::middleware::SESSION_KEY;
+
+thread_local! {
+    /// The configuration routes are localized with. Route files run inside
+    /// `Application::create`, on the thread that ran `LangServiceProvider::register` just
+    /// before, without a request context.
+    static CONFIG: RefCell<Option<LangConfig>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn remember_config(config: LangConfig) {
+    CONFIG.with_borrow_mut(|slot| *slot = Some(config));
+}
+
+/// Registers routes once per locale, at translated URIs.
+pub trait LocalizedRoutes {
+    /// Registers each route at its canonical URI, as written, and at one URI per locale in
+    /// `LANG_LOCALES`: a `/{locale}` prefix (except for an unprefixed default locale) followed
+    /// by the route's literal segments translated with `lang/{locale}/routes.json`. A segment
+    /// missing there uses the fallback locale's translation, else stays as written. A locale's
+    /// URL sets that locale and stores it in the session.
+    ///
+    /// Call it on a route file's top-level router: the URIs of an enclosing `prefix` group
+    /// aren't localized.
+    ///
+    /// ```no_run
+    /// use laravel::routing::Router;
+    /// use laravel_lang::routing::LocalizedRoutes;
+    ///
+    /// # mod products { pub async fn show() {} }
+    /// fn routes(route: &mut Router) {
+    ///     route.localized(|route| {
+    ///         // `/products/{product}`, `/tooted/{product}`, and `/en/products/{product}`.
+    ///         route.get("/products/{product}", products::show);
+    ///     });
+    /// }
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// Panics while the application starts when `LangServiceProvider` isn't registered.
+    fn localized(&mut self, routes: impl FnOnce(&mut LocalizedRouter));
+}
+
+impl LocalizedRoutes for Router {
+    fn localized(&mut self, routes: impl FnOnce(&mut LocalizedRouter)) {
+        let mut localized = LocalizedRouter { routes: Vec::new() };
+        routes(&mut localized);
+
+        let config = CONFIG
+            .with_borrow(Clone::clone)
+            .expect("laravel-lang: `localized` routes need `LangServiceProvider` in `with_providers`");
+        for route in localized.routes {
+            (route.register)(self, &route.middleware, &config);
+        }
+    }
+}
+
+type Register = Box<dyn FnOnce(&mut Router, &MiddlewareGroup, &LangConfig)>;
+
+/// Collects the routes of a [`localized`](LocalizedRoutes::localized) group.
+pub struct LocalizedRouter {
+    routes: Vec<LocalizedRoute>,
+}
+
+/// A localized route; its settings apply to every locale's registration.
+pub struct LocalizedRoute {
+    middleware: MiddlewareGroup,
+    register: Register,
+}
+
+impl LocalizedRoute {
+    /// Adds middleware to the route in every locale.
+    pub fn middleware(&mut self, middleware: impl IntoMiddleware) -> &mut Self {
+        self.middleware.append(middleware);
+        self
+    }
+}
+
+macro_rules! methods {
+    ($($name:ident => $method:ident),*) => {
+        impl LocalizedRouter {
+            $(
+                #[doc = concat!("Registers a localized `", stringify!($method), "` route.")]
+                pub fn $name<H, T, R>(&mut self, uri: &str, handler: H) -> &mut LocalizedRoute
+                where
+                    H: Handler<T> + RouteHandler<R>,
+                    T: 'static,
+                {
+                    self.on(Method::$method, uri, handler)
+                }
+            )*
+        }
+    };
+}
+
+methods!(get => GET, post => POST, put => PUT, patch => PATCH, delete => DELETE);
+
+impl LocalizedRouter {
+    fn on<H, T, R>(&mut self, method: Method, uri: &str, handler: H) -> &mut LocalizedRoute
+    where
+        H: Handler<T> + RouteHandler<R>,
+        T: 'static,
+    {
+        let uri = uri.to_owned();
+        self.routes.push_mut(LocalizedRoute {
+            middleware: MiddlewareGroup::new(),
+            register: Box::new(move |router, middleware, config| {
+                register(router, &method, &uri, handler, middleware, config);
+            }),
+        })
+    }
+}
+
+fn register<H, T, R>(
+    router: &mut Router,
+    method: &Method,
+    uri: &str,
+    handler: H,
+    middleware: &MiddlewareGroup,
+    config: &LangConfig,
+) where
+    H: Handler<T> + RouteHandler<R>,
+    T: 'static,
+{
+    let methods = std::slice::from_ref(method);
+    let canonical = normalize(uri);
+    // Boot reports too many locales; until then only the canonical route exists.
+    if config.locales.len() > MAX_LOCALES {
+        router.on(methods, &canonical, handler).middleware(middleware.clone());
+        return;
+    }
+
+    let uris: Vec<(String, String)> = config
+        .locales
+        .iter()
+        .map(|locale| (locale.clone(), localized_uri(&canonical, locale, config)))
+        .collect();
+
+    // An untranslated route in an unprefixed default locale has the canonical URI, so that
+    // locale shares the canonical route instead of registering it twice.
+    let route = router.on(methods, &canonical, handler.clone());
+    if let Some((locale, _)) = uris.iter().find(|(_, localized)| *localized == canonical) {
+        route.middleware(UseLocale(locale.clone()));
+    }
+    route.middleware(middleware.clone());
+
+    for (index, (locale, localized)) in uris.iter().enumerate() {
+        if *localized == canonical {
+            continue;
+        }
+        dispatch_locale_index!(index, N => {
+            router
+                .on(methods, localized, Variant::<H, N>(handler.clone()))
+                .middleware(UseLocale(locale.clone()))
+                .middleware(middleware.clone());
+        }, _ => {});
+    }
+
+    let shares_canonical: Vec<bool> = uris.iter().map(|(_, localized)| *localized == canonical).collect();
+    let build: Builder = Arc::new(move |index, positional, named| {
+        if shares_canonical.get(index) == Some(&true) {
+            return registry::url(handler.clone(), positional, named);
+        }
+        dispatch_locale_index!(
+            index,
+            N => registry::url(Variant::<H, N>(handler.clone()), positional, named),
+            _ => Err(laravel::abort_with(500, format!("laravel-lang: no locale has index {index}"))),
+        )
+    });
+    registry::record(std::any::TypeId::of::<H>(), &canonical, uris, build);
+}
+
+/// The URI as the router stores it: a leading slash and no trailing one.
+fn normalize(uri: &str) -> String {
+    format!("/{}", uri.trim_matches('/'))
+}
+
+fn localized_uri(canonical: &str, locale: &str, config: &LangConfig) -> String {
+    let path: Vec<String> = canonical
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(|segment| translate(segment, locale, &config.fallback_locale))
+        .collect();
+    let prefixed = config.prefix_default_locale || locale != config.default_locale;
+    let prefix = if prefixed { format!("/{locale}") } else { String::new() };
+    match (prefix.is_empty(), path.is_empty()) {
+        (true, true) => "/".to_owned(),
+        _ => format!("{prefix}/{}", path.join("/")).trim_end_matches('/').to_owned(),
+    }
+}
+
+/// A literal segment's translation in `locale`, else `fallback`, else the segment itself.
+/// `resolve` only applies the fallback inside a request, and routes register before any.
+fn translate(segment: &str, locale: &str, fallback: &str) -> String {
+    if segment.contains('{') {
+        return segment.to_owned();
+    }
+    let key = format!("routes.{segment}");
+    [locale, fallback]
+        .into_iter()
+        .find_map(|locale| match crate::resolve(&key, locale) {
+            Some((Entry::Text(text), _)) if !text.is_empty() => Some(text.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| segment.to_owned())
+}
+
+/// Sets the locale of a locale's URL and remembers it, as an explicit choice.
+#[derive(Clone)]
+struct UseLocale(String);
+
+impl Middleware for UseLocale {
+    async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+        if crate::set_locale(&self.0).is_ok()
+            && let Ok(session) = request.session()
+        {
+            session.put(SESSION_KEY, &self.0);
+        }
+        Ok(next.run(request).await)
+    }
+}
