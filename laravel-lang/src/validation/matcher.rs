@@ -2,23 +2,31 @@
 
 use std::sync::LazyLock;
 
+use regex::Regex;
+
 use super::catalog::english_templates;
 
 /// Each placeholder's name and the text it stood for.
 pub(crate) type Captures = Vec<(&'static str, String)>;
 
-/// An English template split into literal text and the placeholders between it:
-/// `literals[0] :names[0] literals[1] … :names[n-1] literals[n]`.
+/// Longer messages are kept as they are: no framework message is near this long, and a field key
+/// a client chose shouldn't cost much to look at.
+const MAX_MESSAGE_LEN: usize = 4 * 1024;
+
+/// An English template as an anchored pattern: its literal text, with a lazy `(.+?)` group for each
+/// placeholder. The `regex` crate matches in linear time.
 struct Pattern {
     rule: &'static str,
-    literals: Vec<&'static str>,
+    regex: Regex,
     names: Vec<&'static str>,
+    literal_len: usize,
 }
 
 impl Pattern {
-    fn new(rule: &'static str, template: &'static str) -> Self {
-        let mut literals = Vec::new();
+    fn new(rule: &'static str, template: &'static str) -> Option<Self> {
+        let mut pattern = String::from("(?s)^");
         let mut names = Vec::new();
+        let mut literal_len = 0;
         let mut literal_start = 0;
         let mut rest = 0;
         while let Some(at) = template[rest..].find(':') {
@@ -28,69 +36,60 @@ impl Pattern {
                 .unwrap_or(template.len() - name_start);
             rest = name_start + len;
             if len > 0 {
-                literals.push(&template[literal_start..name_start - 1]);
+                let literal = &template[literal_start..name_start - 1];
+                literal_len += literal.len();
+                pattern.push_str(&regex::escape(literal));
+                pattern.push_str("(.+?)");
                 names.push(&template[name_start..rest]);
                 literal_start = rest;
             }
         }
-        literals.push(&template[literal_start..]);
-        Self { rule, literals, names }
-    }
-
-    fn literal_len(&self) -> usize {
-        self.literals.iter().map(|literal| literal.len()).sum()
+        let literal = &template[literal_start..];
+        literal_len += literal.len();
+        pattern.push_str(&regex::escape(literal));
+        pattern.push('$');
+        Some(Self {
+            rule,
+            regex: Regex::new(&pattern).ok()?,
+            names,
+            literal_len,
+        })
     }
 
     fn captures(&self, message: &str) -> Option<Captures> {
-        let rest = message.strip_prefix(self.literals[0])?;
-        let mut values = Vec::with_capacity(self.names.len());
-        capture(&self.literals[1..], rest, &mut values).then(|| {
+        let found = self.regex.captures(message)?;
+        Some(
             self.names
                 .iter()
-                .zip(values)
-                .map(|(name, value)| (*name, value.to_owned()))
-                .collect()
-        })
+                .zip(found.iter().skip(1))
+                .map(|(name, value)| (*name, value.map_or_else(String::new, |value| value.as_str().to_owned())))
+                .collect(),
+        )
     }
-}
-
-/// Matches `rest` against `placeholder literal placeholder literal …` with each placeholder taking
-/// the shortest non-empty text that lets the remainder match, ending exactly at the message's end.
-fn capture<'m>(literals: &[&str], rest: &'m str, values: &mut Vec<&'m str>) -> bool {
-    let Some((literal, later)) = literals.split_first() else {
-        return rest.is_empty();
-    };
-    let mut from = rest.chars().next().map_or(rest.len() + 1, char::len_utf8);
-    while from <= rest.len() {
-        let Some(at) = rest[from..].find(literal) else {
-            return false;
-        };
-        let end = from + at;
-        values.push(&rest[..end]);
-        if capture(later, &rest[end + literal.len()..], values) {
-            return true;
-        }
-        values.pop();
-        from = end + rest[end..].chars().next().map_or(1, char::len_utf8);
-    }
-    false
 }
 
 static PATTERNS: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
     english_templates()
         .iter()
-        .map(|(rule, template)| Pattern::new(rule, template))
+        .filter_map(|(rule, template)| Pattern::new(rule, template))
         .collect()
 });
 
 /// The rule whose English template produced `message`, with each placeholder's text. When several
 /// templates fit, the one with the most literal text wins.
 pub(crate) fn match_message(message: &str) -> Option<(&'static str, Captures)> {
+    if message.len() > MAX_MESSAGE_LEN {
+        return None;
+    }
+    match_any(message)
+}
+
+fn match_any(message: &str) -> Option<(&'static str, Captures)> {
     let mut best: Option<(&Pattern, Captures)> = None;
     for pattern in PATTERNS.iter() {
         if best
             .as_ref()
-            .is_some_and(|(found, _)| found.literal_len() >= pattern.literal_len())
+            .is_some_and(|(found, _)| found.literal_len >= pattern.literal_len)
         {
             continue;
         }
@@ -158,5 +157,39 @@ mod tests {
         );
         assert_eq!(match_message("The password is incorrect. "), None);
         assert_eq!(match_message("Some custom text"), None);
+    }
+
+    /// A message that fits several placeholders many ways, as a client's map key could make one.
+    fn crafted() -> String {
+        let mut message = String::from("The x");
+        message.push_str(&" field must be between ".repeat(1_500));
+        message.push_str(&" and ".repeat(6_000));
+        message.push_str(" field is required.");
+        message
+    }
+
+    #[test]
+    fn crafted_messages_match_in_linear_time() {
+        let message = crafted();
+        assert!(message.len() > 60_000);
+
+        let started = std::time::Instant::now();
+        let (rule, captures) = match_any(&message).unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(rule, "between");
+        assert_eq!(value(&captures, "attribute"), "x");
+        assert!(value(&captures, "max").ends_with(" field is required"));
+        eprintln!("crafted {} bytes matched in {:?}", message.len(), started.elapsed());
+    }
+
+    #[test]
+    fn overlong_messages_stay_as_they_are() {
+        let started = std::time::Instant::now();
+        assert_eq!(match_message(&crafted()), None);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
     }
 }

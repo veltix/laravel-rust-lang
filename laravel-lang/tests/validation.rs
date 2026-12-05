@@ -153,7 +153,7 @@ async fn json_summary_is_plural_correct(app: Application) {
     });
     request(two).await.assert_json_path(
         "message",
-        "Väli e-posti aadress peab olema kehtiv e-posti aadress. (ja veel 1 viga)",
+        "Väli e-posti aadress peab olema kehtiv e-posti aadress. (ja veel üks viga)",
     );
 }
 

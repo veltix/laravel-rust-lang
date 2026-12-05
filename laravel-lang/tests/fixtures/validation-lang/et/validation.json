@@ -8,5 +8,9 @@
     },
     "custom": {
         "email_taken": "Välja :attribute aadress on juba kasutusel."
+    },
+    "summary": {
+        "one": ":message (ja veel üks viga)",
+        "other": ":message (ja veel :count viga)"
     }
 }
