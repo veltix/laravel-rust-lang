@@ -7,8 +7,10 @@ mod frontend;
 pub mod lang;
 mod locale;
 mod middleware;
+mod names;
 mod provider;
 pub mod routing;
+mod switcher;
 pub mod url;
 
 pub use catalog::{LangFiles, add_namespace, resolve};
@@ -22,7 +24,9 @@ pub use lang::{choice, get, has, locale, set_locale, with_locale};
 pub use laravel as __laravel;
 pub use laravel_lang_macros::{lang_files, redirect, route, t};
 pub use middleware::{PreferredLocale, negotiate, resolve_locale};
+pub use names::native_name;
 pub use provider::LangServiceProvider;
+pub use switcher::{Alternate, alternates, hreflang, switch_locale};
 
 /// Placeholder and flattening cases `laravel-lang-macros` must agree with.
 #[cfg(test)]

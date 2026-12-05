@@ -8,6 +8,7 @@ use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 use laravel::context::Context;
 use laravel::routing::RouteHandler;
 use laravel::url::__private::{box_param, positional as positional_params};
+use percent_encoding::percent_decode_str;
 
 /// Locale indexes are const generics on [`Variant`](super::Variant), so their number is fixed.
 pub(crate) const MAX_LOCALES: usize = 16;
@@ -124,7 +125,6 @@ pub(crate) fn uri(handler: TypeId, locale: &str) -> Option<String> {
 
 /// Whether a matched route's pattern is a locale's URL or the canonical one. `None` for routes
 /// outside `localized`.
-#[allow(dead_code, reason = "used by the canonical redirect and the language switcher")]
 pub(crate) fn locale_of_pattern(uri_pattern: &str) -> Option<LocaleMatch> {
     read(|registry| registry.patterns.get(uri_pattern).map(|(_, found)| found.clone()))
 }
@@ -157,7 +157,6 @@ pub(crate) fn url_for_strings(
 }
 
 /// Every locale's URL for the route with `pattern`, filled with the current request's `params`.
-#[allow(dead_code, reason = "used by hreflang alternates and the language switcher")]
 pub(crate) fn alternates_for_pattern(
     pattern: &str,
     params: &[(String, String)],
@@ -175,6 +174,78 @@ pub(crate) fn alternates_for_pattern(
             .map(|(index, locale)| (locale, build(index, &[], params)))
             .collect(),
     )
+}
+
+/// Route parameter names and values.
+type Captured = Vec<(String, String)>;
+
+/// The localized route pattern a request path matches, with its decoded parameters, such as
+/// `/tooted/{id}` and `[("id", "kõik asjad")]` for `/tooted/k%C3%B5ik%20asjad`. When several
+/// patterns match, the router's order wins: a literal segment over a parameter, a parameter
+/// over a wildcard.
+pub(crate) fn match_path(path: &str) -> Option<(String, Captured)> {
+    let segments: Option<Vec<String>> = path
+        .trim_matches('/')
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(|segment| percent_decode_str(segment).decode_utf8().ok().map(String::from))
+        .collect();
+    let segments = segments?;
+    read(|registry| {
+        registry
+            .patterns
+            .keys()
+            .filter_map(|pattern| {
+                let (ranks, params) = match_pattern(pattern, &segments)?;
+                Some((ranks, pattern, params))
+            })
+            .max_by(|a, b| a.0.cmp(&b.0))
+            .map(|(_, pattern, params)| (pattern.clone(), params))
+    })
+}
+
+/// Matches decoded path segments against a pattern: per segment a rank (literal 2, parameter 1,
+/// wildcard 0) for ordering, and the captured parameters.
+fn match_pattern(pattern: &str, segments: &[String]) -> Option<(Vec<u8>, Captured)> {
+    let parts: Vec<&str> = pattern.split('/').filter(|part| !part.is_empty()).collect();
+    let mut ranks = Vec::new();
+    let mut params = Vec::new();
+    let mut remaining = segments;
+    for part in &parts {
+        let Some(placeholder) = part.strip_prefix('{').and_then(|rest| rest.strip_suffix('}')) else {
+            let (segment, rest) = remaining.split_first()?;
+            if segment != part {
+                return None;
+            }
+            ranks.push(2);
+            remaining = rest;
+            continue;
+        };
+        if let Some(name) = placeholder.strip_prefix('*') {
+            if remaining.is_empty() {
+                return None;
+            }
+            params.push((name.to_owned(), remaining.join("/")));
+            ranks.push(0);
+            remaining = &[];
+            continue;
+        }
+        let (name, optional) = match placeholder.strip_suffix('?') {
+            Some(name) => (name, true),
+            None => (placeholder, false),
+        };
+        let name = name.split(':').next().unwrap_or(name);
+        match remaining.split_first() {
+            Some((segment, rest)) => {
+                params.push((name.to_owned(), segment.clone()));
+                remaining = rest;
+            }
+            None if optional => {}
+            None => return None,
+        }
+        ranks.push(1);
+    }
+    remaining.is_empty().then_some((ranks, params))
 }
 
 /// The URL of `handler`'s route, from positional or named string parameters.

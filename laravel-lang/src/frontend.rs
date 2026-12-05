@@ -20,6 +20,9 @@ mod template {
         environment.add_function("locales", || {
             with_config(|config| config.locales.clone()).unwrap_or_default()
         });
+        environment.add_function("alternates", || {
+            Value::from_serialize(crate::switcher::current_alternates())
+        });
     }
 
     /// `t(key, name=value, ..)`; an integer `count` picks the plural form.
@@ -48,6 +51,7 @@ mod template {
 
 #[cfg(feature = "inertia")]
 mod props {
+    use laravel::http::Request;
     use laravel::inertia::Props;
     use serde_json::json;
 
@@ -55,7 +59,8 @@ mod props {
     use crate::locale;
     use crate::locale::with_config;
 
-    /// The `lang` prop (`locale`, `fallback_locale`, `locales`, `messages`) for the current locale.
+    /// The `lang` prop (`locale`, `fallback_locale`, `locales`, `alternates`, `messages`) for the
+    /// current locale. `alternates` is the language switcher's [`alternates`](crate::alternates).
     ///
     /// Return it from `HandleInertiaRequests::share`. The app's Inertia middleware runs after the
     /// package's `resolve_locale`, so the locale is already chosen when `share` runs.
@@ -66,7 +71,7 @@ mod props {
     /// otherwise only the listed files, `json` standing for the flat file, and `ns::file` for a
     /// package namespace's file.
     #[must_use]
-    pub fn inertia_props() -> Props {
+    pub fn inertia_props(request: &Request) -> Props {
         let Some((fallback, locales, files)) =
             with_config(|c| (c.fallback_locale.clone(), c.locales.clone(), c.frontend_files.clone()))
         else {
@@ -79,6 +84,7 @@ mod props {
                 "locale": current,
                 "fallback_locale": fallback,
                 "locales": locales,
+                "alternates": crate::alternates(request),
                 "messages": frontend_messages(&current, &fallback, &files),
             }),
         )

@@ -5,6 +5,7 @@ use laravel::foundation::ServiceProvider;
 use crate::catalog::{self, LangFiles};
 use crate::config::LangConfig;
 use crate::middleware::resolve_locale;
+use crate::switcher::{hreflang, switch_locale};
 
 pub struct LangServiceProvider {
     files: LangFiles,
@@ -32,6 +33,10 @@ impl ServiceProvider for LangServiceProvider {
         app.views().minijinja(crate::frontend::register);
         app.middleware().web(|web| {
             web.append(resolve_locale);
+            web.append(hreflang);
+        });
+        app.routing().web(|route| {
+            route.get("/locale/{locale}", switch_locale);
         });
     }
 

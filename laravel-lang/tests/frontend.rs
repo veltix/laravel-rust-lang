@@ -9,8 +9,8 @@ use laravel::view::{Html, view};
 struct Inertia;
 
 impl inertia::Middleware for Inertia {
-    async fn share(&self, _request: &Request) -> laravel::Result<inertia::Props> {
-        Ok(laravel_lang::inertia_props())
+    async fn share(&self, request: &Request) -> laravel::Result<inertia::Props> {
+        Ok(laravel_lang::inertia_props(request))
     }
 
     fn root_view(&self, page: &RootPage<'_>) -> laravel::Result<Html> {

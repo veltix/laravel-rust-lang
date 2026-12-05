@@ -5,6 +5,7 @@ use laravel::http::{Next, Request, Response, middleware};
 
 use crate::config::LangConfig;
 use crate::locale::{set_locale, with_config};
+use crate::routing::registry::{self, LocaleMatch};
 
 pub(crate) const SESSION_KEY: &str = "laravel_lang.locale";
 
@@ -15,8 +16,8 @@ pub trait PreferredLocale: Send + Sync {
     async fn preferred_locale(&self, request: &Request) -> Option<String>;
 }
 
-/// Picks the locale from the session, then [`PreferredLocale`], then
-/// `Accept-Language`, then the default. It only reads the session: the
+/// Picks the locale of the localized route's URL, else from the session, then
+/// [`PreferredLocale`], then `Accept-Language`, then the default. It only reads the session: the
 /// `laravel_lang.locale` key is written by an explicit choice (a language
 /// switcher), never by negotiation, so a later change to the user's preference
 /// or browser language takes effect on the next request.
@@ -26,9 +27,22 @@ pub async fn resolve_locale(request: Request, next: Next) -> Response {
         return next.run(request).await;
     };
 
-    let locale = negotiated_locale(&request, &config).await;
+    let locale = match route_locale(&request) {
+        Some(locale) => locale,
+        None => negotiated_locale(&request, &config).await,
+    };
     let _ = set_locale(&locale);
     next.run(request).await
+}
+
+/// The locale of a localized route's URL, such as `en` for `/en/products/5`. The route's own
+/// middleware sets it too, but only after the web middleware, such as Inertia's `share`, ran.
+fn route_locale(request: &Request) -> Option<String> {
+    let route = request.current_route()?;
+    match registry::locale_of_pattern(route.uri())? {
+        LocaleMatch::Locale(locale) => Some(locale),
+        LocaleMatch::Canonical => None,
+    }
 }
 
 /// The locale the Phase 1 chain picks for a request: session, then [`PreferredLocale`], then
