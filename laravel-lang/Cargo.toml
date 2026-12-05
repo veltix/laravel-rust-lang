@@ -19,7 +19,8 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 
 [dev-dependencies]
-laravel-rust = { version = "0.2", default-features = false, features = ["minijinja"] }
+laravel-lang = { path = ".", features = ["minijinja", "inertia"] }
+laravel-rust = { version = "0.2", default-features = false, features = ["minijinja", "inertia"] }
 tokio = { version = "1", features = ["macros", "rt"] }
 trybuild = "1.0.126"
 

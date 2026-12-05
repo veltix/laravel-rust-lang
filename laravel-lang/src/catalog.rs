@@ -78,6 +78,9 @@ fn fallback_locale() -> Option<String> {
 #[derive(Debug, Default)]
 pub(crate) struct Catalog {
     locales: HashMap<String, HashMap<String, Entry>>,
+    /// Which file each key came from, per locale: `""` for the flat `{locale}.json`,
+    /// `file` for `{locale}/file.json`, `ns::file` for a namespace's file.
+    sources: HashMap<String, HashMap<String, String>>,
 }
 
 impl Catalog {
@@ -109,6 +112,12 @@ impl Catalog {
             Some((locale, file)) => (locale, Some(file.replace('/', "."))),
             None => (stem, None),
         };
+        let source = match (namespace, &file) {
+            (Some(namespace), Some(file)) => format!("{namespace}::{file}"),
+            (Some(namespace), None) => format!("{namespace}::"),
+            (None, Some(file)) => file.clone(),
+            (None, None) => String::new(),
+        };
         let prefix = match (namespace, file) {
             (Some(namespace), Some(file)) => format!("{namespace}::{file}."),
             (Some(namespace), None) => format!("{namespace}::"),
@@ -121,17 +130,69 @@ impl Catalog {
         let Value::Object(map) = value else {
             return Err(format!("{path}: expected a JSON object"));
         };
-        let entries = self.locales.entry(locale.to_owned()).or_default();
+        let mut fresh = HashMap::new();
         for (key, value) in map {
-            flatten(path, &format!("{prefix}{key}"), value, entries)?;
+            flatten(path, &format!("{prefix}{key}"), value, &mut fresh)?;
         }
+        let sources = self.sources.entry(locale.to_owned()).or_default();
+        for key in fresh.keys() {
+            sources.insert(key.clone(), source.clone());
+        }
+        self.locales.entry(locale.to_owned()).or_default().extend(fresh);
         Ok(())
+    }
+
+    /// The entries of `locale` that belong on the frontend, as JSON: strings, or
+    /// objects for plurals. `allow` holds source names; see [`LangConfig::frontend_files`].
+    fn frontend(&self, locale: &str, allow: &[String]) -> Vec<(String, Value)> {
+        let (Some(entries), Some(sources)) = (self.locales.get(locale), self.sources.get(locale)) else {
+            return Vec::new();
+        };
+        entries
+            .iter()
+            .filter(|(key, _)| sources.get(*key).is_some_and(|source| frontend_allows(source, allow)))
+            .map(|(key, entry)| {
+                let value = match entry {
+                    Entry::Text(text) => Value::String(text.clone()),
+                    Entry::Plural(forms) => Value::Object(
+                        forms
+                            .iter()
+                            .map(|(c, t)| (c.clone(), Value::String(t.clone())))
+                            .collect(),
+                    ),
+                };
+                (key.clone(), value)
+            })
+            .collect()
     }
 
     fn lookup(&self, locale: &str, key: &str) -> Option<(&Entry, &str)> {
         let (locale, entries) = self.locales.get_key_value(locale)?;
         Some((entries.get(key)?, locale))
     }
+}
+
+/// `routes` and `validation` are applied on the server and never sent. Flat
+/// `{locale}.json` keys (source `""`) are listed as `json`; namespaced files as `ns::file`.
+fn frontend_allows(source: &str, allow: &[String]) -> bool {
+    if matches!(source, "routes" | "validation") {
+        return false;
+    }
+    let listed = |name: &str| allow.iter().any(|allowed| allowed == name);
+    if source.contains("::") {
+        return listed(source);
+    }
+    allow.is_empty() || listed(if source.is_empty() { "json" } else { source })
+}
+
+/// The messages the frontend needs for `locale`: the fallback locale's, overlaid by `locale`'s.
+pub(crate) fn frontend_messages(locale: &str, fallback: &str, allow: &[String]) -> serde_json::Map<String, Value> {
+    let catalog = catalog();
+    let mut messages = serde_json::Map::new();
+    for name in [fallback, locale] {
+        messages.extend(catalog.frontend(name, allow));
+    }
+    messages
 }
 
 fn flatten(path: &str, key: &str, value: Value, out: &mut HashMap<String, Entry>) -> Result<(), String> {

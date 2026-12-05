@@ -25,6 +25,8 @@ impl ServiceProvider for LangServiceProvider {
 
     fn register(&self, app: &mut Registrar) {
         catalog::set_app_files(self.files);
+        #[cfg(feature = "minijinja")]
+        app.views().minijinja(crate::frontend::register);
         app.middleware().web(|web| {
             web.append(resolve_locale);
         });
