@@ -1,0 +1,95 @@
+//! Chooses the locale for each web request.
+
+use async_trait::async_trait;
+use laravel::http::{Next, Request, Response, middleware};
+
+use crate::config::LangConfig;
+use crate::locale::{set_locale, with_config};
+
+const SESSION_KEY: &str = "laravel_lang.locale";
+
+/// An optional application hook, such as a signed-in user's saved language.
+/// Bind it as a trait contract with `app.singleton_as`.
+#[async_trait]
+pub trait PreferredLocale: Send + Sync {
+    async fn preferred_locale(&self, request: &Request) -> Option<String>;
+}
+
+/// Picks the locale from the session, then [`PreferredLocale`], then
+/// `Accept-Language`, then the default, and remembers it in the session.
+#[middleware]
+pub async fn resolve_locale(request: Request, next: Next) -> Response {
+    let Some(config) = with_config(Clone::clone) else {
+        return next.run(request).await;
+    };
+
+    let locale = choose(&request, &config).await;
+    if set_locale(&locale).is_ok()
+        && let Ok(session) = request.session()
+    {
+        session.put(SESSION_KEY, &locale);
+    }
+    next.run(request).await
+}
+
+async fn choose(request: &Request, config: &LangConfig) -> String {
+    let remembered = request
+        .session()
+        .ok()
+        .and_then(|session| session.get::<String>(SESSION_KEY))
+        .filter(|locale| config.supports(locale));
+    if let Some(locale) = remembered {
+        return locale;
+    }
+
+    // An unbound contract is an error from the container, and means "no hook".
+    if let Ok(hook) = laravel::resolve::<dyn PreferredLocale>().await
+        && let Some(locale) = hook
+            .preferred_locale(request)
+            .await
+            .filter(|locale| config.supports(locale))
+    {
+        return locale;
+    }
+
+    request
+        .header("accept-language")
+        .and_then(|header| negotiate(header, &config.locales))
+        .unwrap_or_else(|| config.default_locale.clone())
+}
+
+/// Picks the best of `supported` for an `Accept-Language` header: highest
+/// quality first, an exact tag before its primary language (`en-US` -> `en`).
+#[must_use]
+pub fn negotiate(header: &str, supported: &[String]) -> Option<String> {
+    let mut requested: Vec<(&str, f32)> = header.split(',').filter_map(parse_entry).collect();
+    requested.sort_by(|a, b| b.1.total_cmp(&a.1));
+
+    requested.into_iter().find_map(|(tag, _)| {
+        let primary = tag.split('-').next().unwrap_or(tag);
+        find(supported, tag).or_else(|| find(supported, primary))
+    })
+}
+
+fn find(supported: &[String], tag: &str) -> Option<String> {
+    supported
+        .iter()
+        .find(|locale| locale.eq_ignore_ascii_case(tag))
+        .cloned()
+}
+
+fn parse_entry(entry: &str) -> Option<(&str, f32)> {
+    let mut parts = entry.split(';');
+    let tag = parts.next()?.trim();
+    if tag.is_empty() || tag == "*" {
+        return None;
+    }
+    let mut quality = 1.0;
+    for parameter in parts {
+        let (name, value) = parameter.split_once('=')?;
+        if name.trim().eq_ignore_ascii_case("q") {
+            quality = value.trim().parse::<f32>().ok().filter(|q| (0.0..=1.0).contains(q))?;
+        }
+    }
+    (quality > 0.0).then_some((tag, quality))
+}

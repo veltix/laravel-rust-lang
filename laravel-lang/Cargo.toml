@@ -10,6 +10,7 @@ minijinja = ["laravel-rust/minijinja"]
 inertia = ["laravel-rust/inertia"]
 
 [dependencies]
+async-trait = "0.1"
 icu_locale_core = "2.4.0"
 icu_plurals = "2.4.0"
 laravel-lang-macros = { path = "../laravel-lang-macros" }

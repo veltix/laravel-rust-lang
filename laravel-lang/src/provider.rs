@@ -4,6 +4,7 @@ use laravel::foundation::ServiceProvider;
 
 use crate::catalog::{self, LangFiles};
 use crate::config::LangConfig;
+use crate::middleware::resolve_locale;
 
 pub struct LangServiceProvider {
     files: LangFiles,
@@ -22,8 +23,11 @@ impl ServiceProvider for LangServiceProvider {
         config.discover(env!("CARGO_CRATE_NAME"), env);
     }
 
-    fn register(&self, _app: &mut Registrar) {
+    fn register(&self, app: &mut Registrar) {
         catalog::set_app_files(self.files);
+        app.middleware().web(|web| {
+            web.append(resolve_locale);
+        });
     }
 
     async fn boot(&self, app: &Container) -> laravel::Result<()> {
