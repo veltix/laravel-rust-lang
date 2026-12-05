@@ -56,6 +56,7 @@ async fn canonical_get_redirects_to_negotiated_locale(app: Application) {
     app.get("/products/5?x=1")
         .header("accept-language", "en")
         .await
+        .assert_found()
         .assert_redirect_to("/en/products/5?x=1")
         .assert_header("x-robots-tag", "noindex");
 }
@@ -66,6 +67,7 @@ async fn canonical_uses_session_locale(app: Application) {
         .header("accept-language", "en")
         .with_session(json!({ "laravel_lang": { "locale": "et" } }))
         .await
+        .assert_found()
         .assert_redirect_to("/tooted/5");
 }
 
@@ -84,6 +86,7 @@ async fn framework_link_lands_on_localized_url(app: Application) {
     app.get("/login")
         .with_session(json!({ "laravel_lang": { "locale": "et" } }))
         .await
+        .assert_found()
         .assert_redirect_to("/sisene");
 }
 
@@ -92,6 +95,7 @@ async fn root_detects_browser_language_once(app: Application) {
     app.get("/")
         .header("accept-language", "en")
         .await
+        .assert_found()
         .assert_redirect_to("/en")
         .assert_header("x-robots-tag", "noindex");
     app.get("/")

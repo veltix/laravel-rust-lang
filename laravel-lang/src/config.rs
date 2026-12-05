@@ -45,6 +45,17 @@ impl LangConfig {
                 self.locales.len()
             ));
         }
+        for (index, locale) in self.locales.iter().enumerate() {
+            if locale.is_empty() {
+                return Err("LANG_LOCALES lists an empty locale.".into());
+            }
+            if locale.contains('/') {
+                return Err(format!("The locale `{locale}` in LANG_LOCALES can't contain `/`."));
+            }
+            if self.locales[..index].contains(locale) {
+                return Err(format!("LANG_LOCALES lists `{locale}` more than once."));
+            }
+        }
         for (setting, locale) in [("default", &self.default_locale), ("fallback", &self.fallback_locale)] {
             if !self.supports(locale) {
                 return Err(format!(

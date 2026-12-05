@@ -23,8 +23,16 @@ pub async fn page() -> impl IntoResponse {
     view("fixtures::hreflang", ())
 }
 
+pub async fn untranslated_page() -> impl IntoResponse {
+    view("fixtures::hreflang", ())
+}
+
 pub async fn inertia_page() -> Page {
     inertia::render("Home", props! {})
+}
+
+pub async fn inertia_store() -> Page {
+    inertia::render("Home", props! { "handler_locale" => laravel_lang::locale() })
 }
 
 struct Inertia;
@@ -55,6 +63,8 @@ fn app() -> Application {
                     route.get("/products/{id}", show);
                     route.get("/about", page);
                     route.get("/x", inertia_page);
+                    route.post("/x", inertia_store);
+                    route.get("/y", untranslated_page);
                 });
                 route.get("/plain", plain);
                 route.get("/plain-view", page);
@@ -232,8 +242,53 @@ async fn inertia_alternates_prop(app: Application) {
         .equals(
             "lang.alternates",
             json!([
-                { "locale": "et", "name": "Eesti", "url": format!("{ORIGIN}/x?x=1"), "active": false },
+                { "locale": "et", "name": "Eesti", "url": format!("{ORIGIN}/locale/et"), "active": false },
                 { "locale": "en", "name": "English", "url": format!("{ORIGIN}/en/x?x=1"), "active": true },
             ]),
         );
+}
+
+#[laravel::test(app = app)]
+async fn shared_url_switches_through_the_endpoint_but_keeps_hreflang(app: Application) {
+    app.get("/en/y?page=2")
+        .await
+        .assert_ok()
+        .assert_see(&format!("[et|Eesti|{ORIGIN}/locale/et|false]"))
+        .assert_see(&format!("[en|English|{ORIGIN}/en/y?page=2|true]"))
+        .assert_see_html(&format!(
+            r#"<link rel="alternate" href="{ORIGIN}/y?page=2" hreflang="et">"#
+        ))
+        .assert_see_html(&format!(
+            r#"<link rel="alternate" href="{ORIGIN}/y?page=2" hreflang="x-default">"#
+        ));
+}
+
+#[laravel::test(app = app)]
+async fn switching_to_a_shared_url_lands_on_it(app: Application) {
+    app.get("/locale/et")
+        .from("/en/x?x=1")
+        .with_session(json!({ "laravel_lang": { "locale": "en" } }))
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .equals("lang.locale", "et");
+}
+
+#[laravel::test(app = app)]
+async fn shared_url_page_agrees_with_the_handler_locale(app: Application) {
+    app.get("/y")
+        .await
+        .assert_ok()
+        .assert_see_html(r#"<meta property="og:locale" content="et">"#)
+        .assert_see(&format!("[et|Eesti|{ORIGIN}/locale/et|true]"));
+}
+
+#[laravel::test(app = app)]
+async fn shared_post_shares_the_handler_locale(app: Application) {
+    app.post("/x")
+        .with_session(json!({ "laravel_lang": { "locale": "en" } }))
+        .await
+        .assert_inertia()
+        .equals("lang.locale", "en")
+        .equals("handler_locale", "en");
 }

@@ -38,6 +38,8 @@ pub(crate) use dispatch_locale_index;
 pub(crate) enum LocaleMatch {
     /// A locale's own URL.
     Locale(String),
+    /// The canonical URL, which is also this locale's URL.
+    Shared(String),
     /// The canonical URL, which no locale shares.
     Canonical,
 }
@@ -47,6 +49,10 @@ pub(crate) type Builder = Arc<dyn Fn(usize, &[String], &[(String, String)]) -> l
 
 struct Localized {
     /// `type_name` of the handler, which is what the framework names routes by.
+    #[cfg_attr(
+        not(feature = "minijinja"),
+        expect(dead_code, reason = "only template `route()` looks handlers up by name")
+    )]
     name: &'static str,
     canonical: String,
     /// Locale and URI pattern, in `LANG_LOCALES` order.
@@ -77,10 +83,12 @@ pub(crate) fn record(
 ) {
     let mut registry = REGISTRY.write().unwrap_or_else(PoisonError::into_inner);
     for (locale, uri) in &uris {
-        registry
-            .patterns
-            .entry(uri.clone())
-            .or_insert_with(|| (handler, LocaleMatch::Locale(locale.clone())));
+        let found = if uri == canonical {
+            LocaleMatch::Shared(locale.clone())
+        } else {
+            LocaleMatch::Locale(locale.clone())
+        };
+        registry.patterns.entry(uri.clone()).or_insert((handler, found));
     }
     registry
         .patterns
@@ -176,7 +184,7 @@ pub(crate) fn registration(handler: TypeId, locale: &str) -> Option<Option<Regis
 }
 
 /// The URI pattern a localized handler has in `locale`.
-#[allow(dead_code, reason = "used by the route! macro and the language switcher")]
+#[cfg(test)]
 pub(crate) fn uri(handler: TypeId, locale: &str) -> Option<String> {
     read(|registry| {
         registry
@@ -196,7 +204,10 @@ pub(crate) fn locale_of_pattern(uri_pattern: &str) -> Option<LocaleMatch> {
 }
 
 /// The index of `locale` in `LANG_LOCALES`, when it has a localized URL.
-#[allow(dead_code, reason = "used by the route! macro")]
+#[cfg_attr(
+    not(any(test, feature = "minijinja")),
+    expect(dead_code, reason = "only template `route()` builds URLs from strings")
+)]
 pub(crate) fn locale_index(locale: &str) -> Option<usize> {
     crate::locale::with_config(|config| config.locales.iter().position(|l| l == locale))
         .flatten()
@@ -210,7 +221,10 @@ pub(crate) fn locale_index(locale: &str) -> Option<usize> {
 ///
 /// Fails with a `500` outside the application, for a handler `localized` didn't register, or
 /// when [`laravel::url::route`] fails.
-#[allow(dead_code, reason = "used by the route! macro")]
+#[cfg_attr(
+    not(any(test, feature = "minijinja")),
+    expect(dead_code, reason = "only template `route()` builds URLs from strings")
+)]
 pub(crate) fn url_for_strings(
     handler: TypeId,
     locale_index: usize,
@@ -222,22 +236,35 @@ pub(crate) fn url_for_strings(
     build(locale_index, &positional, &named)
 }
 
+/// A locale's URL for a localized route.
+pub(crate) struct LocaleUrl {
+    pub(crate) locale: String,
+    pub(crate) url: laravel::Result<String>,
+    /// Whether the URL is the canonical one, which doesn't choose the locale.
+    pub(crate) shared: bool,
+}
+
 /// Every locale's URL for the route with `pattern`, filled with the current request's `params`.
-pub(crate) fn alternates_for_pattern(
-    pattern: &str,
-    params: &[(String, String)],
-) -> Option<Vec<(String, laravel::Result<String>)>> {
+pub(crate) fn alternates_for_pattern(pattern: &str, params: &[(String, String)]) -> Option<Vec<LocaleUrl>> {
     let (locales, build) = read(|registry| {
         let (handler, _) = registry.patterns.get(pattern)?;
         let found = registry.handlers.get(handler)?;
-        let locales: Vec<String> = found.uris.iter().map(|(locale, _)| locale.clone()).collect();
+        let locales: Vec<(String, bool)> = found
+            .uris
+            .iter()
+            .map(|(locale, uri)| (locale.clone(), *uri == found.canonical))
+            .collect();
         Some((locales, Arc::clone(&found.build)))
     })?;
     Some(
         locales
             .into_iter()
             .enumerate()
-            .map(|(index, locale)| (locale, build(index, &[], params)))
+            .map(|(index, (locale, shared))| LocaleUrl {
+                locale,
+                url: build(index, &[], params),
+                shared,
+            })
             .collect(),
     )
 }
@@ -392,7 +419,7 @@ mod tests {
             Some(LocaleMatch::Locale("et".into()))
         );
         assert_eq!(locale_of_pattern("/products/{id}"), Some(LocaleMatch::Canonical));
-        assert_eq!(locale_of_pattern("/x"), Some(LocaleMatch::Locale("et".into())));
+        assert_eq!(locale_of_pattern("/x"), Some(LocaleMatch::Shared("et".into())));
         assert_eq!(locale_of_pattern("/nope"), None);
     }
 
@@ -415,12 +442,19 @@ mod tests {
             let alternates = alternates_for_pattern("/tooted/{id}", &[("id".into(), "5".into())]).unwrap();
             let alternates: Vec<(String, String)> = alternates
                 .into_iter()
-                .map(|(locale, url)| (locale, url.unwrap()))
+                .map(|found| (found.locale, found.url.unwrap()))
                 .collect();
             assert_eq!(alternates[0].0, "et");
             assert!(alternates[0].1.ends_with("/tooted/5"), "{alternates:?}");
             assert_eq!(alternates[1].0, "en");
             assert!(alternates[1].1.ends_with("/en/products/5"), "{alternates:?}");
+
+            let shared: Vec<(String, bool)> = alternates_for_pattern("/x", &[])
+                .unwrap()
+                .into_iter()
+                .map(|found| (found.locale, found.shared))
+                .collect();
+            assert_eq!(shared, [("et".to_owned(), true), ("en".to_owned(), false)]);
         })
         .await;
     }

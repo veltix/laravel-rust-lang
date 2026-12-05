@@ -5,7 +5,7 @@ use laravel::http::{IntoMiddleware, Method, Middleware, MiddlewareGroup, Next, R
 use laravel::routing::{Handler, RouteHandler, Router};
 
 use super::Variant;
-use super::canonical::{Canonical, DetectOnRoot};
+use super::canonical::{Canonical, DetectOnRoot, Shared};
 use super::registry::{self, Builder, MAX_LOCALES, dispatch_locale_index};
 use crate::config::LangConfig;
 use crate::format::Entry;
@@ -28,7 +28,8 @@ pub trait LocalizedRoutes {
     /// `LANG_LOCALES`: a `/{locale}` prefix (except for an unprefixed default locale) followed
     /// by the route's literal segments translated with `lang/{locale}/routes.json`. A segment
     /// missing there uses the fallback locale's translation, else stays as written. A locale's
-    /// URL sets that locale and stores it in the session.
+    /// URL sets that locale and stores it in the session, except a URL equal to the canonical
+    /// one, which follows the session's locale.
     ///
     /// Call it on a route file's top-level router: the URIs of an enclosing `prefix` group
     /// aren't localized.
@@ -173,7 +174,11 @@ fn register<H, T, R>(
                 build: Arc::clone(&build),
             });
         }
-        route.middleware(UseLocale(locale.clone()));
+        route.middleware(Shared {
+            locale: locale.clone(),
+            config: config.clone(),
+            build: Arc::clone(&build),
+        });
     } else {
         route.middleware(Canonical {
             config: config.clone(),

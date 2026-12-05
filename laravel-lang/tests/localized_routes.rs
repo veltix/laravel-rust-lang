@@ -18,6 +18,14 @@ pub async fn untranslated() -> String {
     laravel_lang::locale()
 }
 
+pub async fn store_untranslated() -> String {
+    format!("stored {}", laravel_lang::locale())
+}
+
+pub async fn home() -> String {
+    format!("home {}", laravel_lang::locale())
+}
+
 async fn link() -> laravel::Result<String> {
     laravel::url::route(show, 5)
 }
@@ -30,6 +38,8 @@ fn app() -> Application {
                     route.get("/products/{id}", show);
                     route.get("/contact", contact);
                     route.get("/x", untranslated);
+                    route.post("/x", store_untranslated);
+                    route.get("/", home);
                 });
                 route.get("/link", link);
             });
@@ -84,10 +94,70 @@ async fn untranslated_segment_uses_fallback_then_key(app: Application) {
 }
 
 #[laravel::test(app = app)]
-async fn default_locale_equal_to_canonical_boots(app: Application) {
-    app.boot().await.unwrap();
-    app.get("/x")
+async fn shared_url_redirects_to_the_remembered_locale(app: Application) {
+    app.get("/x?q=1&b=%20")
         .with_session(json!({ "laravel_lang": { "locale": "en" } }))
+        .await
+        .assert_found()
+        .assert_redirect_to("/en/x?q=1&b=%20")
+        .assert_header("x-robots-tag", "noindex")
+        .assert_session_has("laravel_lang.locale", "en");
+}
+
+#[laravel::test(app = app)]
+async fn shared_root_redirects_to_the_remembered_locale(app: Application) {
+    app.get("/")
+        .with_session(json!({ "laravel_lang": { "locale": "en" } }))
+        .await
+        .assert_found()
+        .assert_redirect_to("/en")
+        .assert_session_has("laravel_lang.locale", "en");
+}
+
+#[laravel::test(app = app)]
+async fn shared_url_without_a_choice_is_served_and_not_remembered(app: Application) {
+    app.get("/x")
+        .await
+        .assert_ok()
+        .assert_see("et")
+        .assert_session_missing("laravel_lang.locale");
+}
+
+#[laravel::test(app = app)]
+async fn shared_url_in_its_own_locale_is_served(app: Application) {
+    app.get("/x")
+        .with_session(json!({ "laravel_lang": { "locale": "et" } }))
+        .await
+        .assert_ok()
+        .assert_see("et");
+}
+
+#[laravel::test(app = app)]
+async fn shared_post_is_served_in_the_remembered_locale(app: Application) {
+    app.post("/x")
+        .with_session(json!({ "laravel_lang": { "locale": "en" } }))
+        .await
+        .assert_ok()
+        .assert_see("stored en")
+        .assert_session_has("laravel_lang.locale", "en");
+    app.post("/x")
+        .await
+        .assert_ok()
+        .assert_see("stored et")
+        .assert_session_missing("laravel_lang.locale");
+}
+
+#[laravel::test(app = app)]
+async fn switching_back_to_a_shared_url_is_served(app: Application) {
+    app.get("/locale/et")
+        .from("/en/x")
+        .with_session(json!({ "laravel_lang": { "locale": "en" } }))
+        .await
+        .assert_redirect_to("/x");
+    app.get("/locale/et")
+        .from("/en/x")
+        .with_session(json!({ "laravel_lang": { "locale": "en" } }))
+        .follow_redirects()
         .await
         .assert_ok()
         .assert_see("et")

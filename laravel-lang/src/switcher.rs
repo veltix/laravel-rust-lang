@@ -9,9 +9,9 @@ use laravel::routing::Params;
 use serde::Serialize;
 
 use crate::locale::with_config;
-use crate::middleware::SESSION_KEY;
+use crate::middleware::{SESSION_KEY, route_locale};
 use crate::names::native_name;
-use crate::routing::registry::{self, LocaleMatch};
+use crate::routing::registry;
 
 /// The current page's localized URLs, kept for templates, which don't see the request.
 const PAGE_URLS: &str = "laravel_lang.page_urls";
@@ -28,11 +28,12 @@ pub struct Alternate {
 }
 
 /// A language switcher's entries, in `LANG_LOCALES` order. On a localized route each links to
-/// the page in that locale, with the current parameters and query string; elsewhere each links
-/// to the `/locale/{locale}` endpoint, which remembers the choice and returns to the page.
+/// the page in that locale, with the current parameters and query string; elsewhere, and for a
+/// locale whose URL is the canonical one, which doesn't choose a locale, each links to the
+/// `/locale/{locale}` endpoint, which remembers the choice and returns to the page.
 #[must_use]
 pub fn alternates(request: &Request) -> Vec<Alternate> {
-    switcher(page_urls(request))
+    switcher(page_urls(request).map(|urls| switcher_urls(&urls)))
 }
 
 /// [`alternates`] for the request being handled, as the `hreflang` middleware saw it.
@@ -65,17 +66,39 @@ fn switcher(page: Option<Vec<(String, String)>>) -> Vec<Alternate> {
         .collect()
 }
 
+/// A locale's URL for the current page.
+struct PageUrl {
+    locale: String,
+    url: String,
+    /// Whether the URL is the canonical one, which follows the session's locale.
+    shared: bool,
+}
+
 /// Each locale's URL for the matched localized route, keeping the query string. `None` outside
 /// localized routes; a locale whose URL can't be built is left out.
-fn page_urls(request: &Request) -> Option<Vec<(String, String)>> {
+fn page_urls(request: &Request) -> Option<Vec<PageUrl>> {
     let route = request.current_route()?;
     let urls = registry::alternates_for_pattern(route.uri(), route.params())?;
     let query = request.uri().query();
     Some(
         urls.into_iter()
-            .filter_map(|(locale, url)| Some((locale, with_query(url.ok()?, query))))
+            .filter_map(|found| {
+                Some(PageUrl {
+                    url: with_query(found.url.ok()?, query),
+                    locale: found.locale,
+                    shared: found.shared,
+                })
+            })
             .collect(),
     )
+}
+
+/// The page URLs a switcher links to directly, leaving shared ones to the switch endpoint.
+fn switcher_urls(urls: &[PageUrl]) -> Vec<(String, String)> {
+    urls.iter()
+        .filter(|page| !page.shared)
+        .map(|page| (page.locale.clone(), page.url.clone()))
+        .collect()
 }
 
 fn with_query(mut url: String, query: Option<&str>) -> String {
@@ -117,8 +140,8 @@ fn return_url(request: &Request, locale: &str) -> Option<String> {
     if let Some((pattern, params)) = registry::match_path(path) {
         let url = registry::alternates_for_pattern(&pattern, &params)?
             .into_iter()
-            .find(|(l, _)| l == locale)
-            .and_then(|(_, url)| url.ok());
+            .find(|found| found.locale == locale)
+            .and_then(|found| found.url.ok());
         if let Some(url) = url {
             return Some(with_query(url, referer.query()));
         }
@@ -132,25 +155,23 @@ fn return_url(request: &Request, locale: &str) -> Option<String> {
 #[middleware]
 pub async fn hreflang(request: Request, next: Next) -> Response {
     if let Some(urls) = page_urls(&request) {
-        let route_locale = request
-            .current_route()
-            .and_then(|route| registry::locale_of_pattern(route.uri()));
-        if let Some(LocaleMatch::Locale(locale)) = route_locale {
+        let locale = with_config(|config| route_locale(&request, config)).flatten();
+        if let Some(locale) = locale {
             head::merge(hreflang_head(&locale, &urls));
         }
-        context::add_hidden(PAGE_URLS, &urls);
+        context::add_hidden(PAGE_URLS, switcher_urls(&urls));
     }
     next.run(request).await
 }
 
-fn hreflang_head(locale: &str, urls: &[(String, String)]) -> Head {
+fn hreflang_head(locale: &str, urls: &[PageUrl]) -> Head {
     let mut head = Head::new().og_locale(locale.replace('-', "_"));
-    for (locale, url) in urls {
-        head = head.alternate(locale, url);
+    for page in urls {
+        head = head.alternate(&page.locale, &page.url);
     }
     let default = with_config(|config| config.default_locale.clone());
-    if let Some((_, url)) = urls.iter().find(|(l, _)| Some(l) == default.as_ref()) {
-        head = head.alternate("x-default", url);
+    if let Some(page) = urls.iter().find(|page| Some(&page.locale) == default.as_ref()) {
+        head = head.alternate("x-default", &page.url);
     }
     head
 }

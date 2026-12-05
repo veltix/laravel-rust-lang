@@ -17,17 +17,18 @@ pub trait PreferredLocale: Send + Sync {
 }
 
 /// Picks the locale of the localized route's URL, else from the session, then
-/// [`PreferredLocale`], then `Accept-Language`, then the default. It only reads the session: the
-/// `laravel_lang.locale` key is written by an explicit choice (a language
-/// switcher), never by negotiation, so a later change to the user's preference
-/// or browser language takes effect on the next request.
+/// [`PreferredLocale`], then `Accept-Language`, then the default. A URL that several locales
+/// could share, such as an unprefixed default locale's `/`, gives way to the session. It only
+/// reads the session: the `laravel_lang.locale` key is written by an explicit choice (a
+/// language switcher), never by negotiation, so a later change to the user's preference or
+/// browser language takes effect on the next request.
 #[middleware]
 pub async fn resolve_locale(request: Request, next: Next) -> Response {
     let Some(config) = with_config(Clone::clone) else {
         return next.run(request).await;
     };
 
-    let locale = match route_locale(&request) {
+    let locale = match route_locale(&request, &config) {
         Some(locale) => locale,
         None => negotiated_locale(&request, &config).await,
     };
@@ -35,14 +36,23 @@ pub async fn resolve_locale(request: Request, next: Next) -> Response {
     next.run(request).await
 }
 
-/// The locale of a localized route's URL, such as `en` for `/en/products/5`. The route's own
+/// The locale a localized route's URL is served in, such as `en` for `/en/products/5`, or
+/// [`shared_locale`] for a URL the locale shares with the canonical route. The route's own
 /// middleware sets it too, but only after the web middleware, such as Inertia's `share`, ran.
-fn route_locale(request: &Request) -> Option<String> {
+pub(crate) fn route_locale(request: &Request, config: &LangConfig) -> Option<String> {
     let route = request.current_route()?;
     match registry::locale_of_pattern(route.uri())? {
         LocaleMatch::Locale(locale) => Some(locale),
+        LocaleMatch::Shared(locale) => Some(shared_locale(request, config, &locale)),
         LocaleMatch::Canonical => None,
     }
+}
+
+/// The locale of a URL `locale` shares with the canonical route: the remembered choice, else
+/// `locale`. A framework link lands there whatever the visitor's language, so it can't be a
+/// choice.
+pub(crate) fn shared_locale(request: &Request, config: &LangConfig, locale: &str) -> String {
+    session_locale(request, config).unwrap_or_else(|| locale.to_owned())
 }
 
 /// The locale the Phase 1 chain picks for a request: session, then [`PreferredLocale`], then

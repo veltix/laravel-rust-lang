@@ -74,3 +74,32 @@ async fn boot_fails_when_locales_is_empty() {
 
     assert!(app.boot().await.is_err());
 }
+
+#[laravel::test]
+async fn boot_fails_when_a_locale_is_listed_twice() {
+    let app = support::configure().with_env("LANG_LOCALES", "et,en,et").create();
+
+    let error = app.boot().await.unwrap_err();
+
+    assert!(format!("{error:#}").contains("`et` more than once"), "{error:#}");
+}
+
+#[laravel::test]
+async fn boot_fails_when_a_locale_has_a_slash() {
+    let app = support::configure().with_env("LANG_LOCALES", "et,en/gb").create();
+
+    let error = app.boot().await.unwrap_err();
+
+    assert!(format!("{error:#}").contains("`en/gb`"), "{error:#}");
+}
+
+#[laravel::test]
+async fn boot_fails_when_a_locale_is_empty() {
+    let app = support::configure()
+        .with_config(|config, _| config.section_mut::<LangConfig>().locales.push(String::new()))
+        .create();
+
+    let error = app.boot().await.unwrap_err();
+
+    assert!(format!("{error:#}").contains("empty"), "{error:#}");
+}
