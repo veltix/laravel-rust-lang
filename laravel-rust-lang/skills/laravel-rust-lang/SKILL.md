@@ -14,6 +14,7 @@ Language switcher components, ready to copy:
 - Svelte: [references/svelte.md](references/svelte.md)
 - MiniJinja templates: [references/minijinja.md](references/minijinja.md)
 - Translatable model fields (`Translations`): [references/translatable-fields.md](references/translatable-fields.md)
+- Per-language slugs (`#[sluggable]`, `Localized<M>`): [references/slugs.md](references/slugs.md)
 
 ## Install
 

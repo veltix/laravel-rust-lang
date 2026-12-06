@@ -10,6 +10,9 @@ All notable changes to `laravel-rust-lang`, `laravel-rust-lang-macros` and the `
 - New `database` cargo feature (plus `database-sqlite`, `database-postgres` and `database-mysql` passthroughs, which `laravel-rust-lang` needs because `database` alone selects no driver): `Translations` as a model column and a validated input field, and `Post::title.locale("et")` (`TranslatedColumn`) for per-language queries.
 - Validation rules for `Translations` fields: `required_default_locale()`, `required_locales()`, `known_locales()`, `max_length(n)`, and `per_locale` for per-language `title.en` errors, with messages in `translations.json` (English, Estonian), copied by `lang:publish`.
 - MiniJinja `translated` filter.
+- Per-language slugs (`database` feature): `#[sluggable(from = title)]` above `#[model]` fills a `Translations` slug column, unique per language, with options `to`, `on_update = keep | regenerate`, `param`, `fallback` and `reserved`; `slug::slugify`, the `Sluggable` trait and `generate_on_create` / `generate_on_update` / `unique_slug` for models with their own hooks.
+- `slug::Localized<M>` finds a record by the slug in the URL's language, answers `404` for unknown slugs and `301` from another language's slug to the right one, keeping the query string.
+- `Translations` is a `RouteParam`: `route!`, `redirect!` and the template `route()` use the target language's slug. The language switcher, `hreflang` and the Inertia `lang` prop use each language's own slug, and `publish_alternates(&request)` does the same for field-placeholder routes that don't use `Localized`.
 
 ### npm package (`laravel-rust-lang`)
 

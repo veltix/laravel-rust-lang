@@ -25,6 +25,7 @@ The crate also ships an agent skill in `skills/laravel-rust-lang/`: `SKILL.md` a
 - [Frontend and language switchers](#frontend-and-language-switchers)
 - [Validation messages](#validation-messages)
 - [Translatable fields](#translatable-fields)
+- [Slugs](#slugs)
 - [Authorization messages](#authorization-messages)
 - [Commands](#commands)
 - [Limits and caveats](#limits-and-caveats)
@@ -498,6 +499,161 @@ fn merged(mut translations: Translations, changes: BTreeMap<String, Option<Strin
 - Rust: `post.title.get()`, or `format!("{}", post.title)`.
 - MiniJinja: `{{ post.title|translated }}`, with the same fallback.
 - Inertia and JavaScript: the prop is the full object; use `translated(value, lang)` or `useLang().translated(value)` from the `laravel-rust-lang` npm package.
+
+## Slugs
+
+`#[sluggable]` fills a per-language slug column from a `Translations` column, and `Localized<M>` finds the record by the slug in the URL's language. `/blogi/talv-tallinnas` and `/en/blog/winter-in-tallinn` are the same post. Needs the crate's `database` feature, and a `Translations` column for the slugs next to the source column (add it in a migration, a `json`/`jsonb` column that defaults to `{}`).
+
+```rust
+use laravel::model::model;
+use laravel_rust_lang::slug::Localized;
+use laravel_rust_lang::{Translations, sluggable};
+
+#[sluggable(from = title, fallback = "post", reserved = ["create", "uus"])]
+#[model]
+pub struct Post {
+    pub id: i64,
+    pub title: Translations,
+    pub slug: Translations,
+}
+
+// GET /blog/{post:slug}, registered inside `route.localized(..)`.
+pub async fn show(post: Localized<Post>) -> String {
+    post.title.get().to_owned()
+}
+```
+
+Put `#[sluggable(..)]` above `#[model]`: it adds `hooks` to the model, implements `Hooks` and the `Sluggable` trait, and generates the slugs when a record is created or updated.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `from = title` | required | The `Translations` column the slugs are made from. |
+| `to = slug` | `slug` | The `Translations` column that holds the slugs. |
+| `on_update = keep \| regenerate` | `keep` | What an update does to a slug whose source text changed. |
+| `param = "post"` | the model's route parameter | The route parameter that holds the slug, as in `/blog/{post:slug}`. |
+| `fallback = "post"` | none | The text whose slug a language gets when its title has no letters or digits (`"!!!"`). Give it a letter or digit; the macro doesn't check, and one without leaves those languages with no slug. |
+| `reserved = ["create", "uus"]` | none | Words generated slugs never equal, such as the names of sibling routes; a title of `Create` gets `create-2`. |
+
+A misuse (an unknown option, a missing column, `#[sluggable]` below `#[model]`, or one on a model that already has `#[model(hooks)]`) is a compile error that says what to change.
+
+### How slugs are made
+
+- `laravel_rust_lang::slug::slugify(text)` transliterates to ASCII with the `deunicode` crate and then applies the framework's `Str::slug`: `Talv Tallinnas` becomes `talv-tallinnas`, `Õun ja Äädikas` becomes `oun-ja-aadikas`, `Привет мир` becomes `privet-mir`. It needs no `database` feature.
+- On create, every language with source text and no slug gets one. On update, a language that gained source text and has no slug gets one. With `on_update = regenerate`, a language whose source text changed also gets a new slug, unless the same update sets that slug.
+- A slug is unique within its language in the table: the first duplicate gets `-2`, then `-3`. The record's own slug doesn't count on update. Two posts titled `Tere` in Estonian get `tere` and `tere-2`.
+- A slug that is set explicitly (in `create!`, or in an update) is never overwritten. Explicit slugs are stored as given: they aren't slugified or checked for uniqueness.
+- A language with no source text gets no slug, and never the fallback: `fallback` is for text that slugifies to nothing, not for a missing translation.
+- Changing a title never changes the slug with the default `keep`, so published links keep working. There is no slug history: with `regenerate`, the old URL answers `404`.
+
+`slugify` is lossy by design. `C++` becomes `c`, `50%` becomes `50`, an emoji becomes its name (`grinning`), and transliteration doesn't depend on the language (`Ä` is always `a`, never `ae`), and Chinese, Japanese and Korean text is romanized. Two titles can therefore make the same base slug; the `-2` suffix keeps them apart. Set the slug explicitly when you want something else.
+
+### A model with its own hooks
+
+A model that already has `#[model(hooks)]` can't use `#[sluggable]`. Implement `Sluggable` by hand and call the helpers from your hooks:
+
+```rust
+use laravel::model::{Changes, Column, Draft, Hooks, model};
+use laravel_rust_lang::Translations;
+use laravel_rust_lang::slug::{Sluggable, generate_on_create, generate_on_update};
+
+#[model(hooks)]
+pub struct Article {
+    pub id: i64,
+    pub title: Translations,
+    pub slug: Translations,
+}
+
+impl Sluggable for Article {
+    fn source() -> Column<Self, Translations> {
+        Article::title
+    }
+
+    fn slug() -> Column<Self, Translations> {
+        Article::slug
+    }
+
+    fn slugs(&self) -> &Translations {
+        &self.slug
+    }
+
+    fn slugs_mut(&mut self) -> &mut Translations {
+        &mut self.slug
+    }
+}
+
+impl Hooks for Article {
+    async fn creating(draft: &mut Draft<Self>) -> laravel::Result<()> {
+        generate_on_create(draft).await?;
+        // ... the model's own work
+        Ok(())
+    }
+
+    async fn updating(&mut self, changes: &Changes<Self>) -> laravel::Result<()> {
+        generate_on_update(self, changes).await?;
+        // ... the model's own work
+        Ok(())
+    }
+}
+```
+
+`laravel_rust_lang::slug::unique_slug::<M>(base, locale, except_key)` is the uniqueness step on its own. `Sluggable` also has the associated constants `ON_UPDATE`, `SLUG_PARAMETER`, `SLUG_FALLBACK` and `RESERVED_SLUGS` that the attribute's options set; override them in the impl.
+
+### Finding records: `Localized<M>`
+
+`Localized<Post>` is a handler argument that dereferences to the `Post` (`into_inner()` takes it). Register the route inside `route.localized(..)` with the slug as a field placeholder, `/blog/{post:slug}`; the route's three URLs are then `/blog/..`, `/blogi/..` and `/en/blog/..` as usual.
+
+- It finds the record whose slug in the URL's language is the URL's slug. An unknown slug is a `404`.
+- A slug that belongs to another language of a record, such as `/en/blog/talv-tallinnas`, answers `301` to the record's URL in the URL's language, `/en/blog/winter-in-tallinn`, keeping the query string. Only `GET` and `HEAD` are redirected; `POST`, `PUT` and the like are served.
+- A record with no slug in the URL's language is served under the slug of another language, without a redirect.
+- On a canonical URL shared by several languages (see Localized routes), the slug is looked up in the visitor's language first, then in the others. A visit that the canonical redirect sends to the language's own URL and then to the right slug makes two redirects in a row.
+- Duplicate slugs, which only explicit slugs can make, resolve to the lowest key.
+
+### Links, switcher and hreflang
+
+`Translations` is a route parameter. `route!(show, &post)` fills `{post:slug}` with the slug in the URL's language (`/blogi/talv-tallinnas`; `locale = "en"` gives `/en/blog/winter-in-tallinn`), and so do `redirect!` and the MiniJinja `route()`. It never falls back to another language's slug, since an English URL must not carry an Estonian slug: a record with no slug in the target language makes `route!` return an error that names the language.
+
+- **Switcher.** After `Localized` found the record, `alternates` (and the template `alternates()` and the Inertia `lang` prop) use each language's own slug, so switching on `/blogi/talv-tallinnas` lands on `/en/blog/winter-in-tallinn`. A language the record has no slug in goes through `/locale/{locale}` instead, which changes the language and redirects to that language's version of the page; for a slugged page that is a second redirect.
+- **hreflang.** Each language with a slug gets its own `hreflang` link and `og:locale`. A language without a slug has none, and `x-default` is left out when the default language has no slug. The `hreflang` middleware leaves routes with a field placeholder to `Localized`.
+- **A route with a field placeholder that doesn't use `Localized`**, such as `/blog/by-id/{post:id}`, has no `hreflang` links unless the handler calls `laravel_rust_lang::publish_alternates(&request)`.
+- The Inertia `lang` prop is lazy: it is built when the page is rendered, after `Localized` found the record.
+
+When you build a link yourself, pick a language the record has a slug in. This is the playground's helper, and it keeps a list from failing on a record without usable slugs:
+
+```rust
+use laravel_rust_lang::{LangConfig, route};
+
+// The language a post's links use: the current one when the post has a slug in it, else the
+// default language, else any language it has a slug in. `None` for a post without slugs.
+fn link_locale(post: &Post) -> Option<String> {
+    let current = laravel_rust_lang::locale();
+    let default = laravel::config().section::<LangConfig>().default_locale.clone();
+    [current, default]
+        .into_iter()
+        .find(|locale| post.slug.has(locale))
+        .or_else(|| post.slug.iter().next().map(|(locale, _)| locale.to_owned()))
+}
+
+fn post_url(post: &Post) -> laravel::Result<Option<String>> {
+    link_locale(post)
+        .map(|locale| route!(show, post, locale = locale))
+        .transpose()
+}
+```
+
+### Index the slugs
+
+Two requests that create the same title at once can both pass the uniqueness check, since the check and the insert are separate queries. Add a unique expression index per language in the migration; a language added to `LANG_LOCALES` later needs its own index.
+
+```sql
+-- PostgreSQL (jsonb)
+CREATE UNIQUE INDEX posts_slug_et_unique ON posts ((slug->>'et'));
+-- MySQL 8 (json): a functional index
+CREATE UNIQUE INDEX posts_slug_et_unique ON posts ((CAST(slug->>'$.et' AS CHAR(191))));
+-- SQLite
+CREATE UNIQUE INDEX posts_slug_et_unique ON posts (json_extract(slug, '$.et'));
+```
+
+A missing language is `NULL`, which unique indexes allow many times. The playground's migration backfills slugs for existing rows with `slugify` before creating the indexes.
 
 ## Authorization messages
 
