@@ -20,7 +20,8 @@ fn dates_in_every_style() {
     let cases = [
         (Style::Short, "06.12.26", "12/6/26"),
         (Style::Medium, "6. dets 2026", "Dec 6, 2026"),
-        // ICU4X's CLDR data has no dot after the day in et's long date (V8 writes "6. detsember").
+        // CLDR's et long date pattern is "d. MMMM y", but ICU4X 2.4 builds the long year-month-day
+        // field set from skeleton data, which has no dot after the day (V8 writes "6. detsember").
         (Style::Long, "6 detsember 2026", "December 6, 2026"),
         (Style::Full, "pühapäev, 6. detsember 2026", "Sunday, December 6, 2026"),
     ];
@@ -125,12 +126,22 @@ async fn timestamps_show_in_the_configured_time_zone(_app: Application) {
     assert_eq!(date(late, Style::Long), "7 detsember 2026");
     assert_eq!(date(late, Style::Medium), "7. dets 2026");
     assert_eq!(time(late, Style::Short), "00:30");
-    // ICU4X's et patterns pad the hour without seconds only (V8 writes "00:30:00").
+    // et's skeleton data writes hours, minutes and seconds as "H:mm:ss" but hours and minutes as
+    // "HH:mm"; CLDR's medium time format, which V8's `timeStyle` uses, is "HH:mm:ss".
     assert_eq!(time(late, Style::Medium), "0:30:00");
     assert_eq!(datetime(late, Style::Medium), "7. dets 2026, 0:30:00");
 
+    // Summer time: Tallinn is three hours ahead of UTC.
+    let summer: Timestamp = "2026-07-01T21:30:00Z".parse().unwrap();
+    assert_eq!(date(summer, Style::Long), "2 juuli 2026");
+    assert_eq!(time(summer, Style::Medium), "0:30:00");
+
     set_locale("en").unwrap();
     assert_eq!(date(late, Style::Full), "Monday, December 7, 2026");
+    assert_eq!(
+        datetime(summer, Style::Medium),
+        format!("Jul 2, 2026, 12:30:00{NNBSP}AM")
+    );
 
     // A zoned value is not converted.
     let tokyo: ZonedDateTime = "2026-12-07T07:30:00[Asia/Tokyo]".parse().unwrap();

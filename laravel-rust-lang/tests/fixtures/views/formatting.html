@@ -1,0 +1,3 @@
+{{ at|date_local }}|{{ at|date_local("long") }}|{{ at|date_local(style="full") }}|{{ at|time_local }}|{{ at|time_local("medium") }}|{{ at|datetime_local }}|{{ at|datetime_local("short") }}|{{ at|for_humans_local }}
+{{ amount|number }}|{{ amount|number(2) }}|{{ amount|number(digits=0) }}|{{ "1234.5"|number }}|{{ ratio|percent }}|{{ bytes|file_size }}|{{ amount|currency("EUR") }}|{{ amount|currency("jpy") }}
+{{ day|date_local("long") }}|{{ day|time_local }}|{{ unix|date_local }}|{{ zoned|time_local }}|{{ missing|date_local }}|{{ nothing|number }}|{{ "not a date"|date_local }}|{{ "many"|number }}

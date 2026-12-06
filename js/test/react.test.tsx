@@ -41,3 +41,26 @@ describe('useLang translated', () => {
         expect(screen.getByRole('heading').textContent).toBe('Tere');
     });
 });
+
+describe('useLang formatting', () => {
+    it('formats with the shared locale and time zone', () => {
+        lang = {
+            locale: 'et',
+            fallback_locale: 'en',
+            locales: ['et', 'en'],
+            messages: {},
+            alternates: [],
+            timezone: 'Europe/Tallinn',
+        };
+        function Price() {
+            const { formatCurrency, formatDate } = useLang();
+            return (
+                <p>
+                    {formatCurrency(1234.5, 'EUR')} | {formatDate('2026-12-06T22:30:00Z', 'medium')}
+                </p>
+            );
+        }
+        const { container } = render(<Price />);
+        expect(container.textContent).toBe('1234,50\u00a0€ | 7. dets 2026');
+    });
+});

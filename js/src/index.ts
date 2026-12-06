@@ -1,3 +1,19 @@
+import {
+    type DateInput,
+    formatCurrency,
+    formatDate,
+    formatDateTime,
+    formatFileSize,
+    formatNumber,
+    formatPercent,
+    formatRelative,
+    formatTime,
+    type NumberInput,
+    type Style,
+} from './intl.js';
+
+export * from './intl.js';
+
 export type PluralCategory = 'zero' | 'one' | 'two' | 'few' | 'many' | 'other';
 export type Entry = string | Partial<Record<PluralCategory, string>>;
 export type Params = Record<string, string | number>;
@@ -15,6 +31,8 @@ export interface LangProps {
     locales: string[];
     messages: Record<string, Entry>;
     alternates: Alternate[];
+    /** `LANG_TIMEZONE`, which timestamps show in; UTC when missing. */
+    timezone?: string;
 }
 
 /** A translatable field: text per locale, as the Rust `Translations` serializes. */
@@ -26,6 +44,19 @@ export interface Translator {
     has: (key: string) => boolean;
     /** A `{locale: text}` value in the current locale; see {@link translated}. */
     translated: (value: Translated) => string;
+    /** The date of `value`, medium unless `style` says otherwise; see {@link formatDate}. */
+    formatDate: (value: DateInput, style?: Style) => string;
+    /** The time of `value`, short unless `style` says otherwise. */
+    formatTime: (value: DateInput, style?: Style) => string;
+    /** The date and time of `value`, medium unless `style` says otherwise. */
+    formatDateTime: (value: DateInput, style?: Style) => string;
+    /** "3 days ago", "in 2 hours", from `now` (the clock by default). */
+    formatRelative: (value: DateInput, now?: DateInput) => string;
+    /** At most three fraction digits, or exactly `digits`. */
+    formatNumber: (value: NumberInput, digits?: number) => string;
+    formatPercent: (ratio: NumberInput) => string;
+    formatFileSize: (bytes: number) => string;
+    formatCurrency: (amount: NumberInput, code: string) => string;
     locale: string;
     alternates: Alternate[];
 }
@@ -66,6 +97,14 @@ export function createTranslator(lang: LangProps | null | undefined): Translator
             return entry !== undefined && (typeof entry === 'string' || typeof entry.other === 'string');
         },
         translated: (value) => translated(value, lang),
+        formatDate: (value, style) => formatDate(value, style, lang),
+        formatTime: (value, style) => formatTime(value, style, lang),
+        formatDateTime: (value, style) => formatDateTime(value, style, lang),
+        formatRelative: (value, now) => formatRelative(value, now, lang),
+        formatNumber: (value, digits) => formatNumber(value, digits, lang),
+        formatPercent: (ratio) => formatPercent(ratio, lang),
+        formatFileSize: (bytes) => formatFileSize(bytes, lang),
+        formatCurrency: (amount, code) => formatCurrency(amount, code, lang),
         locale: lang.locale,
         alternates: lang.alternates,
     };

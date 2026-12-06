@@ -12,11 +12,11 @@ use super::number::{Number, Value, number_with_in};
 /// from zero: `currency(1234.5, "EUR")` is `"€1,234.50"` in `en` and `"1234,50 €"` in `et`, and
 /// `currency(1234.5, "JPY")` is `"¥1,235"` in `en`.
 ///
-/// `code` is an ISO 4217 code: three ASCII uppercase letters. A well-formed code CLDR has no
-/// data for shows as itself in the symbol's place with two fraction digits (`"XYZ 1,234.50"` in
-/// `en`); any other `code` follows the number with two fraction digits after a no-break space
-/// (`"1,234.50 eur"`). `NaN` and infinities take the number's place (`"€NaN"`, `"-€∞"`), and an
-/// amount that rounds to zero shows without a sign.
+/// `code` is an ISO 4217 code: three ASCII letters, in either case (`"eur"` is `"EUR"`). A
+/// well-formed code CLDR has no data for shows as itself, uppercased, in the symbol's place with
+/// two fraction digits (`"XYZ 1,234.50"` in `en`); any other `code` follows the number with two
+/// fraction digits after a no-break space (`"1,234.50 euro"`). `NaN` and infinities take the
+/// number's place (`"€NaN"`, `"-€∞"`), and an amount that rounds to zero shows without a sign.
 #[must_use]
 pub fn currency(amount: impl Number, code: &str) -> String {
     currency_in(&crate::locale(), amount, code)
@@ -43,8 +43,10 @@ pub fn currency_in(locale: &str, amount: impl Number, code: &str) -> String {
 }
 
 fn iso_code(code: &str) -> Option<CurrencyType> {
-    let well_formed = code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_uppercase());
-    well_formed.then(|| CurrencyType::try_from_str(code).ok()).flatten()
+    let well_formed = code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_alphabetic());
+    well_formed
+        .then(|| CurrencyType::try_from_str(&code.to_ascii_uppercase()).ok())
+        .flatten()
 }
 
 fn plain(locale: &str, amount: impl Number, code: &str) -> String {
@@ -151,6 +153,13 @@ mod tests {
     }
 
     #[test]
+    fn codes_are_case_insensitive() {
+        assert_eq!(currency_in("et", 1234.5, "eur"), format!("1234,50{NBSP}€"));
+        assert_eq!(currency_in("en", 1234.5, "Usd"), "$1,234.50");
+        assert_eq!(currency_in("en", 1234.5, "xyz"), format!("XYZ{NBSP}1,234.50"));
+    }
+
+    #[test]
     fn codes_without_data_show_the_code() {
         assert_eq!(currency_in("en", 1234.5, "XYZ"), format!("XYZ{NBSP}1,234.50"));
         assert_eq!(currency_in("et", 1234.5, "XYZ"), format!("1234,50{NBSP}XYZ"));
@@ -159,7 +168,6 @@ mod tests {
     #[test]
     fn malformed_codes_show_the_number_and_the_code() {
         assert_eq!(currency_in("en", 1234.5, "euro"), format!("1,234.50{NBSP}euro"));
-        assert_eq!(currency_in("et", 1234.5, "eur"), format!("1234,50{NBSP}eur"));
         assert_eq!(currency_in("en", 1234.5, "E1R"), format!("1,234.50{NBSP}E1R"));
         assert_eq!(currency_in("en", 1234.5, "€"), format!("1,234.50{NBSP}€"));
         assert_eq!(currency_in("en", 1234.5, ""), "1,234.50");

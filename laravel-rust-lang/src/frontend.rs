@@ -21,6 +21,8 @@ mod template {
             with_config(|config| config.locales.clone()).unwrap_or_default()
         });
         environment.add_filter("translated", translated);
+        #[cfg(feature = "fmt")]
+        super::formatting::register(environment);
         environment.add_function("alternates", || {
             Value::from_serialize(crate::switcher::current_alternates())
         });
@@ -190,6 +192,173 @@ mod template {
     }
 }
 
+/// The formatting filters: `date_local`, `time_local`, `datetime_local`, `for_humans_local`,
+/// `number`, `percent`, `file_size` and `currency`, over [`crate::fmt`] in the current locale.
+///
+/// Dates come as Jiff serializes them: a timestamp (`2026-12-06T22:30:00Z`, shown in
+/// `LANG_TIMEZONE`), a zoned date and time (`2026-12-06T14:05:09+02:00[Europe/Tallinn]`, shown in
+/// its own zone), a civil date and time or a civil date, shown as written; an integer or a float
+/// is Unix seconds. Numbers come as numbers or numeric text. A missing or `none` value shows as
+/// nothing, and any other value as itself.
+#[cfg(all(feature = "minijinja", feature = "fmt"))]
+mod formatting {
+    use laravel::time::{SignedDuration, Timestamp, ZonedDateTime, civil};
+    use laravel::view::minijinja::value::{Kwargs, ValueKind};
+    use laravel::view::minijinja::{Environment, Error, ErrorKind, Value};
+
+    use crate::fmt::{self, Instant, Style};
+
+    pub(super) fn register(environment: &mut Environment<'static>) {
+        environment.add_filter("date_local", |value: Value, style: Option<String>, kwargs: Kwargs| {
+            moment(&value, Kind::Date, chosen(style, &kwargs, Style::Medium)?)
+        });
+        environment.add_filter("time_local", |value: Value, style: Option<String>, kwargs: Kwargs| {
+            moment(&value, Kind::Time, chosen(style, &kwargs, Style::Short)?)
+        });
+        environment.add_filter(
+            "datetime_local",
+            |value: Value, style: Option<String>, kwargs: Kwargs| {
+                moment(&value, Kind::DateTime, chosen(style, &kwargs, Style::Medium)?)
+            },
+        );
+        environment.add_filter("for_humans_local", |value: Value| {
+            moment(&value, Kind::Relative, Style::Medium)
+        });
+        environment.add_filter("number", |value: Value, digits: Option<u8>, kwargs: Kwargs| {
+            let named: Option<u8> = kwargs.get("digits")?;
+            kwargs.assert_all_used()?;
+            Ok::<_, Error>(match digits.or(named) {
+                Some(digits) => amount!(value, |n| fmt::number_with(n, digits)),
+                None => amount!(value, |n| fmt::number(n)),
+            })
+        });
+        environment.add_filter("percent", |value: Value| amount!(value, |n| fmt::percent(n)));
+        environment.add_filter("currency", |value: Value, code: String| {
+            amount!(value, |n| fmt::currency(n, &code))
+        });
+        environment.add_filter("file_size", |value: Value| {
+            let bytes = match value.kind() {
+                ValueKind::Number => u64::try_from(value.clone()).ok(),
+                ValueKind::String => value.as_str().and_then(|text| text.trim().parse().ok()),
+                _ => None,
+            };
+            bytes.map_or_else(|| as_is(&value), fmt::file_size)
+        });
+    }
+
+    /// The style given by position or as `style=`, else `default`.
+    fn chosen(positional: Option<String>, kwargs: &Kwargs, default: Style) -> Result<Style, Error> {
+        let named: Option<String> = kwargs.get("style")?;
+        kwargs.assert_all_used()?;
+        match positional.or(named).as_deref() {
+            None => Ok(default),
+            Some("short") => Ok(Style::Short),
+            Some("medium") => Ok(Style::Medium),
+            Some("long") => Ok(Style::Long),
+            Some("full") => Ok(Style::Full),
+            Some(other) => Err(Error::new(
+                ErrorKind::InvalidOperation,
+                format!("`{other}` is not a style: use short, medium, long or full"),
+            )),
+        }
+    }
+
+    fn as_is(value: &Value) -> String {
+        if value.is_undefined() || value.is_none() {
+            String::new()
+        } else {
+            value.to_string()
+        }
+    }
+
+    /// Formats a number filter's value, an integer or a float, with `$format`.
+    macro_rules! amount {
+        ($value:expr, |$n:ident| $format:expr) => {
+            match Amount::of(&$value) {
+                Some(Amount::Integer($n)) => $format,
+                Some(Amount::Float($n)) => $format,
+                None => as_is(&$value),
+            }
+        };
+    }
+    use amount;
+
+    enum Amount {
+        Integer(i128),
+        Float(f64),
+    }
+
+    impl Amount {
+        fn of(value: &Value) -> Option<Self> {
+            match value.kind() {
+                ValueKind::Number => i128::try_from(value.clone())
+                    .map(Self::Integer)
+                    .or_else(|_| f64::try_from(value.clone()).map(Self::Float))
+                    .ok(),
+                ValueKind::String => {
+                    let text = value.as_str()?.trim();
+                    text.parse()
+                        .map(Self::Integer)
+                        .or_else(|_| text.parse().map(Self::Float))
+                        .ok()
+                }
+                _ => None,
+            }
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum Kind {
+        Date,
+        Time,
+        DateTime,
+        Relative,
+    }
+
+    fn moment(value: &Value, kind: Kind, style: Style) -> Result<String, Error> {
+        let shown = match value.kind() {
+            ValueKind::String => value.as_str().and_then(|text| parsed(text, kind, style)),
+            ValueKind::Number => unix_seconds(value).map(|timestamp| apply(kind, timestamp, style)),
+            _ => None,
+        };
+        Ok(shown.unwrap_or_else(|| as_is(value)))
+    }
+
+    /// Text as Jiff writes its types: zoned, then timestamp, then civil.
+    fn parsed(text: &str, kind: Kind, style: Style) -> Option<String> {
+        if text.contains('[') {
+            let zoned: ZonedDateTime = text.parse().ok()?;
+            return Some(apply(kind, &zoned, style));
+        }
+        if let Ok(timestamp) = text.parse::<Timestamp>() {
+            return Some(apply(kind, timestamp, style));
+        }
+        if text.contains('T') {
+            let civil: civil::DateTime = text.parse().ok()?;
+            return Some(apply(kind, civil, style));
+        }
+        let date: civil::Date = text.parse().ok()?;
+        Some(apply(kind, date, style))
+    }
+
+    fn unix_seconds(value: &Value) -> Option<Timestamp> {
+        if let Ok(seconds) = i64::try_from(value.clone()) {
+            return Timestamp::from_second(seconds).ok();
+        }
+        let seconds = SignedDuration::try_from_secs_f64(f64::try_from(value.clone()).ok()?).ok()?;
+        Timestamp::from_duration(seconds).ok()
+    }
+
+    fn apply(kind: Kind, value: impl Instant, style: Style) -> String {
+        match kind {
+            Kind::Date => fmt::date(value, style),
+            Kind::Time => fmt::time(value, style),
+            Kind::DateTime => fmt::datetime(value, style),
+            Kind::Relative => fmt::for_humans(value),
+        }
+    }
+}
+
 #[cfg(feature = "inertia")]
 mod props {
     use laravel::http::Request;
@@ -200,8 +369,10 @@ mod props {
     use crate::locale;
     use crate::locale::with_config;
 
-    /// The `lang` prop (`locale`, `fallback_locale`, `locales`, `alternates`, `messages`) for the
-    /// current locale. `alternates` is the language switcher's [`alternates`](crate::alternates).
+    /// The `lang` prop (`locale`, `fallback_locale`, `locales`, `alternates`, `messages`,
+    /// `timezone`) for the current locale. `alternates` is the language switcher's
+    /// [`alternates`](crate::alternates); `timezone` is `LANG_TIMEZONE`, which the JS formatters
+    /// show timestamps in.
     ///
     /// Return it from `HandleInertiaRequests::share`. The app's Inertia middleware runs after the
     /// package's `resolve_locale`, so the locale is already chosen when `share` runs.
@@ -213,9 +384,14 @@ mod props {
     /// package namespace's file.
     #[must_use]
     pub fn inertia_props(request: &Request) -> Props {
-        let Some((fallback, locales, files)) =
-            with_config(|c| (c.fallback_locale.clone(), c.locales.clone(), c.frontend_files.clone()))
-        else {
+        let Some((fallback, locales, files, timezone)) = with_config(|c| {
+            (
+                c.fallback_locale.clone(),
+                c.locales.clone(),
+                c.frontend_files.clone(),
+                c.timezone.clone(),
+            )
+        }) else {
             return Props::new();
         };
         let current = locale();
@@ -232,6 +408,7 @@ mod props {
                     "locales": locales,
                     "alternates": alternates,
                     "messages": messages,
+                    "timezone": timezone,
                 })
             }),
         )

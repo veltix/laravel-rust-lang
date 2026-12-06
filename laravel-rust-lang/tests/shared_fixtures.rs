@@ -33,6 +33,14 @@ fn js_package_has_the_same_formatting_cases() {
 }
 
 #[test]
+fn js_package_has_the_same_intl_formatting_cases() {
+    assert_same(
+        "laravel-rust-lang/tests-shared/formatting-intl.json",
+        "js/test/fixtures/formatting-intl.json",
+    );
+}
+
+#[test]
 fn js_package_has_the_same_translated_cases() {
     assert_same(
         "laravel-rust-lang/tests-shared/translated.json",

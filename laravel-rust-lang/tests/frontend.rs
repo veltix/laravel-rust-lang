@@ -73,6 +73,7 @@ async fn inertia_shares_lang_props(app: Application) {
         .equals("lang.locale", "et")
         .equals("lang.fallback_locale", "en")
         .equals("lang.locales", ["et", "en"])
+        .equals("lang.timezone", "UTC")
         .satisfies("lang.messages", |messages: serde_json::Value| {
             assert_eq!(messages["messages.welcome"], "Tere tulemast, :name!");
             assert_eq!(messages["Only in en"], "Only in en");
@@ -89,9 +90,13 @@ async fn inertia_shares_lang_props(app: Application) {
 }
 
 fn create_with_files(files: &'static str) -> impl FnOnce() -> Application {
+    create_with_env("LANG_FRONTEND_FILES", files)
+}
+
+fn create_with_env(name: &'static str, value: &'static str) -> impl FnOnce() -> Application {
     move || {
         support::configure()
-            .with_envs([("LANG_FRONTEND_FILES", files)])
+            .with_env(name, value)
             .with_views(|views, _| {
                 views.namespace("fixtures", "tests/fixtures/views");
             })
@@ -164,4 +169,16 @@ async fn package_validation_messages_stay_on_the_server(app: Application) {
             );
             true
         });
+}
+
+fn in_tallinn() -> Application {
+    create_with_env("LANG_TIMEZONE", "Europe/Tallinn")()
+}
+
+#[laravel::test(app = in_tallinn)]
+async fn inertia_shares_the_time_zone(app: Application) {
+    app.get("/page")
+        .await
+        .assert_inertia()
+        .equals("lang.timezone", "Europe/Tallinn");
 }

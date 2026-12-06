@@ -8,7 +8,7 @@
         "noEmit": true,
         "isolatedModules": true,
         "skipLibCheck": true,
-        "lib": ["ES2022", "DOM"],
+        "lib": ["ES2023", "DOM"],
         "types": ["vitest/globals"],
         "paths": {
             "laravel-rust-lang": ["./src/index.ts"],
