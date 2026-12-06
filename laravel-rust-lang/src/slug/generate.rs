@@ -31,15 +31,13 @@ pub enum OnUpdate {
 ///     fn slugs_mut(&mut self) -> &mut Translations { &mut self.slug }
 /// }
 /// ```
-///
-/// Generic code names the route parameter `<M as Sluggable>::PARAMETER`, since
-/// `RouteModel::PARAMETER` has the same name.
 pub trait Sluggable: Model + RouteModel {
     /// What an update does to the slugs of languages whose source text changed.
     const ON_UPDATE: OnUpdate = OnUpdate::Keep;
 
-    /// The route parameter that holds the slug, such as `post` for `/blog/{post}`.
-    const PARAMETER: &'static str = <Self as RouteModel>::PARAMETER;
+    /// The route parameter that holds the slug, such as `post` for `/blog/{post:slug}`. Defaults to
+    /// the model's `RouteModel::PARAMETER`.
+    const SLUG_PARAMETER: &'static str = <Self as RouteModel>::PARAMETER;
 
     /// The column the slugs are made from.
     fn source() -> Column<Self, Translations>;

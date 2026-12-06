@@ -283,9 +283,9 @@ async fn helpers_work_in_own_hooks(_app: Application) -> laravel::Result<()> {
 #[test]
 fn trait_reports_options() {
     assert_eq!(<Post as Sluggable>::ON_UPDATE, OnUpdate::Keep);
-    assert_eq!(<Post as Sluggable>::PARAMETER, "post");
+    assert_eq!(<Post as Sluggable>::SLUG_PARAMETER, "post");
     assert_eq!(<Entry as Sluggable>::ON_UPDATE, OnUpdate::Regenerate);
-    assert_eq!(<Entry as Sluggable>::PARAMETER, "entry");
-    assert_eq!(<Article as Sluggable>::PARAMETER, "article");
+    assert_eq!(<Entry as Sluggable>::SLUG_PARAMETER, "entry");
+    assert_eq!(<Article as Sluggable>::SLUG_PARAMETER, "article");
     assert_eq!(<Post as Sluggable>::source().name(), "title");
 }

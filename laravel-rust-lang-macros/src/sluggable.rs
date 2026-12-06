@@ -65,7 +65,7 @@ fn expand_struct(args: TokenStream, input: TokenStream) -> syn::Result<TokenStre
     let on_update = if *regenerate { quote!(Regenerate) } else { quote!(Keep) };
     let parameter = param
         .as_ref()
-        .map(|param| quote!(const PARAMETER: &'static str = #param;));
+        .map(|param| quote!(const SLUG_PARAMETER: &'static str = #param;));
 
     Ok(quote! {
         #item
