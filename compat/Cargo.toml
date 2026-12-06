@@ -1,0 +1,19 @@
+# Not a workspace member: `compat/check.sh` builds it with different feature sets to prove
+# laravel-rust-lang compiles however the application enables laravel-rust's database support.
+[package]
+name = "compat"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[features]
+# laravel-rust's database, enabled by the application itself (as most 0.1 apps do).
+app-database = ["laravel-rust/database-sqlite"]
+# laravel-rust-lang's own `database` feature.
+lang-database = ["laravel-rust-lang/database-sqlite"]
+
+[dependencies]
+laravel-rust = { version = "0.2", default-features = false, features = ["inertia", "minijinja"] }
+laravel-rust-lang = { path = "../laravel-rust-lang", features = ["inertia", "minijinja"] }

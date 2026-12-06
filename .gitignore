@@ -3,3 +3,5 @@ node_modules/
 /js/dist/
 .DS_Store
 /.superpowers
+/compat/target
+/compat/Cargo.lock

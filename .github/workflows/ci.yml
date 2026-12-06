@@ -45,6 +45,11 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+      # An application may enable laravel-rust's database without our `database` feature (as most
+      # 0.1 apps do), with ours, or with neither; all must compile.
+      - name: Compatibility matrix
+        run: compat/check.sh
+
       # `cargo publish --dry-run -p laravel-rust-lang` can't resolve laravel-rust-lang-macros
       # until that crate is on crates.io. Packaging the workspace instead verifies both crates,
       # building laravel-rust-lang against the packaged macros crate.
