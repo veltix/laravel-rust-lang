@@ -1,6 +1,12 @@
 //! Slug generation.
 
+#[cfg(feature = "database")]
+mod generate;
+
 use laravel::str::Str;
+
+#[cfg(feature = "database")]
+pub use generate::{OnUpdate, Sluggable, generate_on_create, generate_on_update, unique_slug};
 
 /// Turns `text` into a URL slug: transliterates to ASCII (`Õun` becomes `oun`, `Привет` becomes
 /// `privet`), then applies the framework's `Str::slug`. Empty or symbols-only text yields `""`.

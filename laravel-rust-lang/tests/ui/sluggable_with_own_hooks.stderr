@@ -1,0 +1,5 @@
+error: `#[sluggable]` implements `Hooks` itself; for a model with its own hooks, drop `#[sluggable]`, implement `laravel_rust_lang::slug::Sluggable` by hand, and call `laravel_rust_lang::slug::generate_on_create` and `generate_on_update` from your hooks
+ --> tests/ui/sluggable_with_own_hooks.rs:5:9
+  |
+5 | #[model(hooks)]
+  |         ^^^^^

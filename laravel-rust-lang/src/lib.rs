@@ -27,10 +27,14 @@ pub use lang::{__count, __translate, Count};
 pub use lang::{choice, get, has, locale, set_locale, with_locale};
 #[doc(hidden)]
 pub use laravel as __laravel;
+#[cfg(feature = "database")]
+pub use laravel_rust_lang_macros::sluggable;
 pub use laravel_rust_lang_macros::{lang_files, redirect, route, t};
 pub use middleware::{PreferredLocale, negotiate, resolve_api_locale, resolve_locale};
 pub use names::native_name;
 pub use provider::LangServiceProvider;
+#[cfg(feature = "database")]
+pub use slug::Sluggable;
 pub use switcher::{Alternate, alternates, hreflang, switch_locale};
 #[cfg(feature = "database")]
 pub use translations::TranslatedColumn;

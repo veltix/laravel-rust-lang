@@ -1,0 +1,5 @@
+error: `#[sluggable(from = title)]` goes on a model, above `#[model]`; no `#[model]` follows it
+ --> tests/ui/sluggable_without_model.rs:4:12
+  |
+4 | pub struct Post {
+  |            ^^^^

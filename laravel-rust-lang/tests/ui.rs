@@ -10,5 +10,9 @@ fn ui() {
     cases.compile_fail("tests/ui/unused_param.rs");
     cases.compile_fail("tests/ui/plural_needs_count.rs");
     cases.compile_fail("tests/ui/route_duplicate_locale.rs");
+    cases.compile_fail("tests/ui/sluggable_below_model.rs");
+    cases.compile_fail("tests/ui/sluggable_with_own_hooks.rs");
+    cases.compile_fail("tests/ui/sluggable_without_model.rs");
+    cases.compile_fail("tests/ui/sluggable_unknown_field.rs");
     cases.pass("tests/ui/namespaced_key_compiles.rs");
 }

@@ -1,5 +1,6 @@
 mod check;
 mod route;
+mod sluggable;
 mod translate;
 
 use std::fs;
@@ -79,6 +80,34 @@ pub fn route(input: TokenStream) -> TokenStream {
 #[proc_macro]
 pub fn redirect(input: TokenStream) -> TokenStream {
     route::expand(input.into(), "__redirect").into()
+}
+
+/// Gives a model a URL slug per language, made from a translatable column.
+///
+/// Place it above `#[model]`, which it adds `hooks` to:
+///
+/// ```ignore
+/// use laravel::model::model;
+/// use laravel_rust_lang::{Translations, sluggable};
+///
+/// #[sluggable(from = title)]
+/// #[model]
+/// pub struct Post {
+///     pub id: i64,
+///     pub title: Translations,
+///     pub slug: Translations,
+/// }
+/// ```
+///
+/// Options: `to = <field>` (default `slug`), `on_update = keep | regenerate` (default `keep`), and
+/// `param = "<route parameter>"` (default: the model's route parameter, such as `post`).
+///
+/// A model with its own `#[model(hooks)]` can't use it: implement
+/// `laravel_rust_lang::slug::Sluggable` and call `generate_on_create` and `generate_on_update`
+/// from the hooks instead.
+#[proc_macro_attribute]
+pub fn sluggable(args: TokenStream, input: TokenStream) -> TokenStream {
+    sluggable::expand(args.into(), input.into()).into()
 }
 
 /// Embeds every `.json` file under a directory (relative to the calling crate's

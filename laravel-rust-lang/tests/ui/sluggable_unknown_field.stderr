@@ -1,0 +1,5 @@
+error: the model has no field named `headline`
+ --> tests/ui/sluggable_unknown_field.rs:4:20
+  |
+4 | #[sluggable(from = headline)]
+  |                    ^^^^^^^^

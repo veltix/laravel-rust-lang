@@ -1,0 +1,7 @@
+error: `#[sluggable]` must come before `#[model]`: move `#[sluggable(..)]` above `#[model]`, which it adds `hooks` to
+ --> tests/ui/sluggable_below_model.rs:5:1
+  |
+5 | #[sluggable(from = title)]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the attribute macro `sluggable` (in Nightly builds, run with -Z macro-backtrace for more info)
