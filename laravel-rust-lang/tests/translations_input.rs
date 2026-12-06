@@ -248,7 +248,7 @@ async fn field_rules_report_one_error_naming_the_languages(app: Application) {
     let estonian = post_json(&app, "/api/all", "et", json!({"title": {"fi": "Moi"}})).await;
     assert_eq!(
         errors(&estonian),
-        json!({"title": ["Väli pealkiri on kohustuslik eesti ja inglise keeles."]})
+        json!({"title": ["Väli pealkiri on eesti ja inglise keeles kohustuslik."]})
     );
 
     let long = post_json(
@@ -301,7 +301,7 @@ async fn a_failed_request_leaves_nothing_for_the_next(app: Application) {
         failed.assert_unprocessable();
         assert_eq!(
             errors(&failed),
-            json!({"title": ["Väli pealkiri on kohustuslik inglise keeles."]})
+            json!({"title": ["Väli pealkiri on inglise keeles kohustuslik."]})
         );
 
         post_json(&app, "/api/bail", "en", json!({"title": {"et": "Tere", "en": "Hello"}}))
@@ -334,4 +334,27 @@ async fn valid_input_fills_model(app: Application) -> laravel::Result<()> {
     assert_eq!(post.title, Translations::from([("et", "Tere"), ("en", "Hello")]));
     assert_eq!(post.body, Some(Translations::from([("et", "Sisu")])));
     Ok(())
+}
+
+fn create_without_provider() -> Application {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_routing(|routing, _| {
+            routing.api(|route| {
+                route.post("/default", default_title);
+                route.post("/all", all_languages);
+            });
+        })
+        .create()
+}
+
+#[laravel::test(app = create_without_provider)]
+async fn rules_fail_closed_when_the_provider_is_not_registered(app: Application) {
+    let message = json!(["laravel-rust-lang: LangServiceProvider is not registered"]);
+
+    let field = post_json(&app, "/api/all", "en", json!({"title": {"en": "Hello"}})).await;
+    assert_eq!(errors(&field), json!({"title": message}));
+
+    let per_locale = post_json(&app, "/api/default", "en", json!({"title": {"en": "Hello"}})).await;
+    assert_eq!(errors(&per_locale), json!({"title": message}));
 }

@@ -237,3 +237,18 @@ fn symlinked_directories_are_not_followed() {
     assert!(report.errors.is_empty(), "{:?}", report.errors);
     assert!(report.unused.is_empty(), "{:?}", report.unused);
 }
+
+#[test]
+fn published_translations_keys_are_not_unused() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+    std::fs::create_dir_all(root.path().join("lang/en")).unwrap();
+    std::fs::write(
+        root.path().join("lang/en/translations.json"),
+        r#"{"required_locale": "x", "languages": {"en": "English"}}"#,
+    )
+    .unwrap();
+
+    let report = check(root.path(), &[]).unwrap();
+    assert!(report.unused.is_empty(), "{:?}", report.unused);
+}

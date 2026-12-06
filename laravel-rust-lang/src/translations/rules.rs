@@ -3,20 +3,37 @@
 //! The rules in `#[validate(...)]` check the whole field and report one error under its key,
 //! naming the languages that failed:
 //!
-//! ```ignore
+//! ```no_run
+//! use laravel::validation::Valid;
+//! use laravel_rust_lang::rules;
+//! use laravel_rust_lang::Translations;
+//!
 //! #[laravel::input]
 //! #[validate(anyone)]
 //! pub struct StorePost {
 //!     #[validate(required, rules::required_locales().max_length(255), rules::known_locales())]
 //!     title: Translations,
 //! }
+//!
+//! async fn store(Valid(_input): Valid<StorePost>) {}
 //! ```
 //!
 //! To show each language's error next to its own input, under keys such as `title.en`, add the
-//! rules from the request with [`per_locale`]:
+//! rules from the request with [`per_locale`] instead of the field's own language rules:
 //!
-//! ```ignore
-//! impl ValidatesRequest for StorePost {
+//! ```no_run
+//! use laravel::prelude::*;
+//! use laravel::validation::{Rules, ValidatesRequest};
+//! use laravel_rust_lang::rules::{self, LocaleRule};
+//! use laravel_rust_lang::Translations;
+//!
+//! #[laravel::input]
+//! pub struct StorePostPerLanguage {
+//!     #[validate(required, rules::known_locales())]
+//!     title: Translations,
+//! }
+//!
+//! impl ValidatesRequest for StorePostPerLanguage {
 //!     async fn authorize(_request: &Request) -> laravel::Result<bool> {
 //!         Ok(true)
 //!     }
@@ -110,7 +127,7 @@ impl ValidationRule for TranslationRule {
             return Ok(());
         };
         let Some((locales, default_locale)) = configured() else {
-            return Ok(());
+            return Err(RuleError::invalid(NOT_REGISTERED));
         };
         let current = crate::locale();
         let attribute = || label(field.name, field, &current);
@@ -162,7 +179,7 @@ impl ValidationRule for TranslationRule {
 #[must_use]
 pub fn per_locale(rules: Rules, field: &str, rule: LocaleRule) -> Rules {
     let Some((locales, default_locale)) = configured() else {
-        return rules;
+        return rules.field(field, [Rule::custom(NotRegistered)]);
     };
     locales.into_iter().fold(rules, |rules, locale| {
         let required = rule.required.applies_to(&locale, &default_locale);
@@ -241,6 +258,22 @@ impl ValidationRule for LanguageCheck {
             }
             _ => Ok(()),
         }
+    }
+
+    fn implicit(&self) -> bool {
+        true
+    }
+}
+
+/// Without the provider the locales are unknown, so a rule fails instead of passing everything.
+const NOT_REGISTERED: &str = "laravel-rust-lang: LangServiceProvider is not registered";
+
+/// Added by [`per_locale`] when the provider isn't registered.
+struct NotRegistered;
+
+impl ValidationRule for NotRegistered {
+    async fn validate(&self, _field: &Field<'_>) -> Result<(), RuleError> {
+        Err(RuleError::invalid(NOT_REGISTERED))
     }
 
     fn implicit(&self) -> bool {

@@ -13,11 +13,13 @@ pub struct Post {
 
 #[laravel::input]
 pub struct StorePost {
-    #[validate(required, rules::required_default_locale().max_length(255), rules::known_locales())]
+    #[validate(required, rules::known_locales())]
     title: Translations,
 }
 
-// Adds a `title.en`-style error per language, so a form can mark the right input.
+// Reports each language's error under its own key, such as `title.en`, so a form can mark the
+// right input. For one error under `title` instead, drop `per_locale` and put
+// `rules::required_default_locale().max_length(255)` in the field's `#[validate(..)]`.
 impl ValidatesRequest for StorePost {
     async fn authorize(_request: &Request) -> laravel::Result<bool> {
         Ok(true)

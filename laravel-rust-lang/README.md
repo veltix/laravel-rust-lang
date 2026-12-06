@@ -421,11 +421,13 @@ pub struct Post {
 
 #[laravel::input]
 pub struct StorePost {
-    #[validate(required, rules::required_default_locale().max_length(255), rules::known_locales())]
+    #[validate(required, rules::known_locales())]
     title: Translations,
 }
 
-// Adds a `title.en`-style error per language, so a form can mark the right input.
+// Reports each language's error under its own key, such as `title.en`, so a form can mark the
+// right input. For one error under `title` instead, drop `per_locale` and put
+// `rules::required_default_locale().max_length(255)` in the field's `#[validate(..)]`.
 impl ValidatesRequest for StorePost {
     async fn authorize(_request: &Request) -> laravel::Result<bool> {
         Ok(true)
@@ -446,10 +448,10 @@ pub async fn search(term: &str) -> laravel::Result<Vec<Post>> {
 }
 ```
 
-- **Field rules** go in `#[validate(..)]` and report one error under the field naming the languages that failed: `required_default_locale()`, `required_locales()`, `known_locales()` (rejects languages not in `LANG_LOCALES`) and `max_length(n)`. Combine them: `rules::required_locales().max_length(255)`. Like other custom rules they skip a missing field, so pair them with `required`.
-- **`per_locale`** adds the rules from `ValidatesRequest::rules`, with one error per language under `title.en`, `title.et`, so a form can mark the right input. `LocaleRule` has `required()`, `required_default()` and `max_length(n)`.
+- **Field rules** go in `#[validate(..)]` and report one error under the field naming the languages that failed: `required_default_locale()`, `required_locales()`, `known_locales()` (rejects languages not in `LANG_LOCALES`) and `max_length(n)`. Combine them: `rules::required_locales().max_length(255)`. Like other custom rules they skip a missing field, so pair them with `required`. With only field rules, a missing default language gives one error under `title`.
+- **`per_locale`** adds the rules from `ValidatesRequest::rules`, with one error per language under `title.en`, `title.et`, so a form can mark the right input. `LocaleRule` has `required()`, `required_default()` and `max_length(n)`. Use `per_locale` instead of the field's `required_default_locale()` / `max_length(..)`, not with them, or each problem is reported twice (under `title` and `title.et`); keep `required` and `known_locales()` on the field.
 - Messages come from `translations.json`, with language names under `languages.{code}` in `lang/{locale}/`; `lang:publish` copies it with the other files, so add the names of your languages there. English and Estonian ship with the package.
-- Posting `title[et]=Tere` only passes `required_default_locale` when `et` is the default and fails `required_locales` with an error under `title.en`.
+- Posting `title[et]=Tere` only passes `required_default_locale` when `et` is the default. `required_locales()` fails it with one error under `title` naming the missing languages; `per_locale(.., LocaleRule::new().required())` reports it under `title.en` instead.
 - **`Post::title.locale("et")`** (import `laravel_rust_lang::TranslatedColumn`) returns a JSON-path expression for that language's text, so `.eq(..)`, `.contains(..)` and the other comparisons work in `.filter(..)` and `order_by`. The locale must consist of `A-Za-z0-9_-`, which the framework's JSON path requires.
 
 ### Updating
@@ -466,7 +468,7 @@ use laravel_rust_lang::{Translations, rules};
 #[laravel::input]
 #[validate(anyone)]
 pub struct PostChanges {
-    #[validate(required, rules::known_locales())]
+    #[validate(required, rules::required_default_locale().max_length(255), rules::known_locales())]
     title: BTreeMap<String, Option<String>>,
 }
 
@@ -477,6 +479,7 @@ pub async fn update(mut post: Post, Valid(changes): Valid<PostChanges>) -> larav
 }
 
 // A blank input arrives as `None` and clears that language; a language left out keeps its text.
+// The rules above reject a blank or missing default language, so an edit can't clear it.
 fn merged(mut translations: Translations, changes: BTreeMap<String, Option<String>>) -> Translations {
     for (locale, text) in changes {
         match text {

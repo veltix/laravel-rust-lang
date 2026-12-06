@@ -2,7 +2,7 @@
 # Checks that laravel-rust-lang compiles for each way an application can enable database support.
 set -euo pipefail
 cd "$(dirname "$0")"
-for features in "" "app-database" "lang-database" "app-database,lang-database"; do
+for features in "" "app-database" "lang-database" "app-database,lang-database" "app-driver-lang-database"; do
     echo "== compat: features [${features:-none}]"
     cargo check --quiet --features "$features"
 done

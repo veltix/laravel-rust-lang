@@ -16,7 +16,7 @@ const SCANNED_DIRS: [&str; 2] = ["src", "resources"];
 const SKIPPED_DIRS: [&str; 6] = ["node_modules", "target", "vendor", "dist", ".git", "storage"];
 const FRONTEND_EXTENSIONS: [&str; 6] = ["ts", "tsx", "js", "jsx", "vue", "svelte"];
 /// Files whose keys the framework or this package reads itself.
-const FRAMEWORK_FILES: [&str; 3] = ["validation", "routes", "auth"];
+const FRAMEWORK_FILES: [&str; 4] = ["validation", "routes", "auth", "translations"];
 
 /// A titled list of findings. `items` holds at most the first 20 of `total`.
 #[derive(Debug, Clone, PartialEq, Eq)]
