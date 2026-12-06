@@ -1,10 +1,14 @@
-//! Slug generation.
+//! Per-language slugs: generating them, and finding records by them.
 
+#[cfg(feature = "database")]
+mod extract;
 #[cfg(feature = "database")]
 mod generate;
 
 use laravel::str::Str;
 
+#[cfg(feature = "database")]
+pub use extract::Localized;
 #[cfg(feature = "database")]
 pub use generate::{OnUpdate, Sluggable, generate_on_create, generate_on_update, unique_slug};
 

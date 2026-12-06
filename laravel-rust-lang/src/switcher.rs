@@ -101,7 +101,7 @@ fn switcher_urls(urls: &[PageUrl]) -> Vec<(String, String)> {
         .collect()
 }
 
-fn with_query(mut url: String, query: Option<&str>) -> String {
+pub(crate) fn with_query(mut url: String, query: Option<&str>) -> String {
     if let Some(query) = query.filter(|query| !query.is_empty()) {
         url.push('?');
         url.push_str(query);
