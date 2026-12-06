@@ -1,9 +1,13 @@
 //! A value stored once per locale, such as a post title in every language.
 
+pub mod rules;
+
 use std::collections::BTreeMap;
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use laravel::validation::__private::{Decoded, Project, ProjectContext, project_json};
+use laravel::validation::{InputValue, Rules, Validate};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::locale::{locale, with_config};
 
@@ -11,12 +15,27 @@ use crate::locale::{locale, with_config};
 ///
 /// Serializes as a plain JSON object. An empty string counts as missing, so a
 /// half-translated record falls back to another language instead of showing
-/// nothing.
+/// nothing. A `null` text, which a blank form field becomes, is left out.
+///
+/// As an input field, validate it with the rules in [`rules`](crate::rules),
+/// which report each language under its own key, such as `title.en`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "database", derive(laravel::db::Json))]
-#[cfg_attr(not(feature = "database"), derive(laravel::Newtype))]
 #[serde(transparent)]
-pub struct Translations(BTreeMap<String, String>);
+pub struct Translations {
+    // A named field keeps `db::Json` from projecting the value as opaque JSON for validation,
+    // so the `Project` and `Validate` impls below can check each language.
+    #[serde(deserialize_with = "without_nulls")]
+    texts: BTreeMap<String, String>,
+}
+
+fn without_nulls<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<String, String>, D::Error> {
+    let texts = BTreeMap::<String, Option<String>>::deserialize(deserializer)?;
+    Ok(texts
+        .into_iter()
+        .filter_map(|(locale, text)| Some((locale, text?)))
+        .collect())
+}
 
 impl Translations {
     #[must_use]
@@ -34,7 +53,10 @@ impl Translations {
     /// The text stored for exactly `locale`; an empty string is `None`.
     #[must_use]
     pub fn get_in(&self, locale: &str) -> Option<&str> {
-        self.0.get(locale).map(String::as_str).filter(|text| !text.is_empty())
+        self.texts
+            .get(locale)
+            .map(String::as_str)
+            .filter(|text| !text.is_empty())
     }
 
     /// The text for `locale`, else the fallback locale, else the first
@@ -50,12 +72,12 @@ impl Translations {
         })
         .flatten();
         configured
-            .or_else(|| self.0.values().map(String::as_str).find(|text| !text.is_empty()))
+            .or_else(|| self.texts.values().map(String::as_str).find(|text| !text.is_empty()))
             .unwrap_or("")
     }
 
     pub fn set(&mut self, locale: impl Into<String>, value: impl Into<String>) -> &mut Self {
-        self.0.insert(locale.into(), value.into());
+        self.texts.insert(locale.into(), value.into());
         self
     }
 
@@ -73,15 +95,15 @@ impl Translations {
 
     /// The locales that have an entry, in key order.
     pub fn locales(&self) -> impl Iterator<Item = &str> {
-        self.0.keys().map(String::as_str)
+        self.texts.keys().map(String::as_str)
     }
 
     pub fn remove(&mut self, locale: &str) {
-        self.0.remove(locale);
+        self.texts.remove(locale);
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.0.iter().map(|(locale, text)| (locale.as_str(), text.as_str()))
+        self.texts.iter().map(|(locale, text)| (locale.as_str(), text.as_str()))
     }
 }
 
@@ -93,13 +115,28 @@ impl<const N: usize> From<[(&str, &str); N]> for Translations {
 
 impl FromIterator<(String, String)> for Translations {
     fn from_iter<I: IntoIterator<Item = (String, String)>>(entries: I) -> Self {
-        Self(entries.into_iter().collect())
+        Self {
+            texts: entries.into_iter().collect(),
+        }
     }
 }
 
 impl fmt::Display for Translations {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.get())
+    }
+}
+
+impl Project for Translations {
+    /// The submitted object itself, so [`Validate`] walks it one language at a time.
+    fn project<'a>(&'a self, raw: Option<&'a InputValue>, _: &ProjectContext) -> Decoded<'a> {
+        raw.map_or_else(|| project_json(self), Decoded::Raw)
+    }
+}
+
+impl Validate for Translations {
+    fn declared_rules() -> Rules {
+        rules::per_locale()
     }
 }
 
@@ -158,6 +195,12 @@ mod tests {
         let json = serde_json::to_value(&value).unwrap();
         assert_eq!(json, serde_json::json!({"en": "Hi", "et": "Tere"}));
         assert_eq!(serde_json::from_value::<Translations>(json).unwrap(), value);
+    }
+
+    #[test]
+    fn null_texts_are_left_out() {
+        let value: Translations = serde_json::from_str(r#"{"et": "Tere", "en": null}"#).unwrap();
+        assert_eq!(value, Translations::from([("et", "Tere")]));
     }
 
     #[test]

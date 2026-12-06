@@ -1,0 +1,5 @@
+{
+    "required_locale": "The :attribute field is required in :language.",
+    "max_length": "The :attribute field in :language must not be greater than :max characters.",
+    "unknown_locales": "The :attribute field has text in unsupported languages: :locales."
+}

@@ -33,7 +33,7 @@ pub use provider::LangServiceProvider;
 pub use switcher::{Alternate, alternates, hreflang, switch_locale};
 #[cfg(feature = "database")]
 pub use translations::TranslatedColumn;
-pub use translations::Translations;
+pub use translations::{Translations, rules};
 
 /// Placeholder and flattening cases `laravel-rust-lang-macros` must agree with. Each crate
 /// ships its own copy; `tests/shared_fixtures.rs` keeps them identical.

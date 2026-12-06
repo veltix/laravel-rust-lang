@@ -1,0 +1,5 @@
+{
+    "required_locale": "Väli :attribute on keeles :language kohustuslik.",
+    "max_length": "Väli :attribute keeles :language ei tohi olla pikem kui :max tähemärki.",
+    "unknown_locales": "Väli :attribute sisaldab toetamata keeli: :locales."
+}

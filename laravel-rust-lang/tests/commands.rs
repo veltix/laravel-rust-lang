@@ -68,12 +68,14 @@ fn add_rejects_bad_locales() {
 fn publish_copies_validation_files() {
     let root = app_root("en");
     let outcome = publish_files(root.path(), false).unwrap();
-    assert_eq!(outcome.created.len(), 4);
+    assert_eq!(outcome.created.len(), 6);
     for file in [
         "en/validation.json",
         "en/auth.json",
+        "en/translations.json",
         "et/validation.json",
         "et/auth.json",
+        "et/translations.json",
     ] {
         assert!(root.path().join("lang").join(file).is_file(), "{file}");
     }
