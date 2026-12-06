@@ -151,13 +151,7 @@ impl Formatters {
     fn new(locale: &Locale) -> Self {
         let decimal = DecimalFormatter::try_new(locale.into(), Default::default()).ok();
         let percent = decimal.clone().and_then(|decimal| {
-            PercentFormatter::try_new_with_decimal_formatter_unstable(
-                &super::data::Data,
-                locale.into(),
-                decimal,
-                Default::default(),
-            )
-            .ok()
+            PercentFormatter::try_new_with_decimal_formatter(locale.into(), decimal, Default::default()).ok()
         });
         Self { decimal, percent }
     }

@@ -7,7 +7,6 @@
 //! ignored. Nothing here panics: `NaN` and infinities format as `NaN` and `∞` with the locale's
 //! sign (`-∞` in `en`, `−∞` in `et`), and negative zero, also after rounding, formats as `0`.
 
-mod data;
 mod number;
 
 use std::cell::RefCell;

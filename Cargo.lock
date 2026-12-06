@@ -1225,6 +1225,7 @@ version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1a6f143e9349267b80ae071a6ec25d4797c45756d8b2671a8b24b7b25b81ab94"
 dependencies = [
+ "icu_casemap_data",
  "icu_collections",
  "icu_locale_core",
  "icu_properties",
@@ -1233,6 +1234,12 @@ dependencies = [
  "writeable",
  "zerovec",
 ]
+
+[[package]]
+name = "icu_casemap_data"
+version = "2.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "71a5c321208537711696af55bc2ab5dad939e4f6e0aef92dd6a2555deceedf3a"
 
 [[package]]
 name = "icu_collections"
@@ -1285,7 +1292,9 @@ dependencies = [
  "icu_casemap",
  "icu_collections",
  "icu_decimal",
+ "icu_experimental_data",
  "icu_list",
+ "icu_locale",
  "icu_locale_core",
  "icu_locale_fallback",
  "icu_normalizer",
@@ -1317,11 +1326,19 @@ version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61b7401916042e00e2ff603d4a1dd4767772ec361d341a03e549ed2879b56591"
 dependencies = [
+ "icu_list_data",
+ "icu_locale_fallback",
  "icu_provider",
  "regex-automata",
  "writeable",
  "zerovec",
 ]
+
+[[package]]
+name = "icu_list_data"
+version = "2.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22b55746bcc43fb7397bc6590980c78a4981d62c04bd7a0db1e3cbc1d2d63457"
 
 [[package]]
 name = "icu_locale"
@@ -2175,12 +2192,9 @@ dependencies = [
  "http",
  "icu_decimal",
  "icu_experimental",
- "icu_experimental_data",
  "icu_locale",
  "icu_locale_core",
- "icu_locale_fallback",
  "icu_plurals",
- "icu_provider",
  "laravel-rust",
  "laravel-rust-lang",
  "laravel-rust-lang-macros",
@@ -2193,7 +2207,6 @@ dependencies = [
  "toml",
  "trybuild",
  "writeable",
- "zerovec",
 ]
 
 [[package]]
