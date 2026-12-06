@@ -7,12 +7,15 @@ use syn::{Attribute, Expr, Ident, ItemStruct, LitStr, Meta, MetaNameValue, Token
 
 const USAGE: &str = "`#[sluggable(from = title)]` goes on a model, above `#[model]`";
 
-/// The options of `#[sluggable(from = title, to = slug, on_update = keep, param = "post")]`.
+/// The options of `#[sluggable(from = title, to = slug, on_update = keep, param = "post",
+/// fallback = "post", reserved = ["create"])]`.
 struct Options {
     from: Ident,
     to: Ident,
     regenerate: bool,
     param: Option<LitStr>,
+    fallback: Option<LitStr>,
+    reserved: Option<Vec<LitStr>>,
 }
 
 /// Expands `#[sluggable(..)]`: adds `hooks` to the `#[model]` below it, and implements `Hooks`
@@ -61,11 +64,19 @@ fn expand_struct(args: TokenStream, input: TokenStream) -> syn::Result<TokenStre
         to,
         regenerate,
         param,
+        fallback,
+        reserved,
     } = &options;
     let on_update = if *regenerate { quote!(Regenerate) } else { quote!(Keep) };
     let parameter = param
         .as_ref()
         .map(|param| quote!(const SLUG_PARAMETER: &'static str = #param;));
+    let fallback = fallback.as_ref().map(|fallback| {
+        quote!(const SLUG_FALLBACK: ::core::option::Option<&'static str> = ::core::option::Option::Some(#fallback);)
+    });
+    let reserved = reserved
+        .as_ref()
+        .map(|words| quote!(const RESERVED_SLUGS: &'static [&'static str] = &[#(#words),*];));
 
     Ok(quote! {
         #item
@@ -73,6 +84,8 @@ fn expand_struct(args: TokenStream, input: TokenStream) -> syn::Result<TokenStre
         impl ::laravel_rust_lang::slug::Sluggable for #name {
             const ON_UPDATE: ::laravel_rust_lang::slug::OnUpdate = ::laravel_rust_lang::slug::OnUpdate::#on_update;
             #parameter
+            #fallback
+            #reserved
 
             fn source() -> ::laravel_rust_lang::__laravel::model::Column<Self, ::laravel_rust_lang::Translations> {
                 #name::#from
@@ -113,6 +126,8 @@ fn parse_options(args: TokenStream) -> syn::Result<Options> {
     let mut to = None;
     let mut regenerate = false;
     let mut param = None;
+    let mut fallback = None;
+    let mut reserved = None;
     for option in Punctuated::<MetaNameValue, Token![,]>::parse_terminated.parse2(args)? {
         let key = option.path.get_ident().map(ToString::to_string).unwrap_or_default();
         match key.as_str() {
@@ -142,10 +157,17 @@ fn parse_options(args: TokenStream) -> syn::Result<Options> {
                     ));
                 }
             },
+            "fallback" => {
+                fallback = Some(word(
+                    &option.value,
+                    "`fallback` takes a non-empty string, as `fallback = \"post\"`",
+                )?)
+            }
+            "reserved" => reserved = Some(words(&option.value)?),
             _ => {
                 return Err(syn::Error::new_spanned(
                     &option.path,
-                    "`#[sluggable]` takes `from`, `to`, `on_update` and `param`",
+                    "`#[sluggable]` takes `from`, `to`, `on_update`, `param`, `fallback` and `reserved`",
                 ));
             }
         }
@@ -162,7 +184,29 @@ fn parse_options(args: TokenStream) -> syn::Result<Options> {
         to,
         regenerate,
         param,
+        fallback,
+        reserved,
     })
+}
+
+/// A non-empty string literal.
+fn word(value: &Expr, message: &str) -> syn::Result<LitStr> {
+    match value {
+        Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Str(text),
+            ..
+        }) if !text.value().trim().is_empty() => Ok(text.clone()),
+        value => Err(syn::Error::new_spanned(value, message)),
+    }
+}
+
+/// An array of non-empty string literals, as `["create", "uus"]`.
+fn words(value: &Expr) -> syn::Result<Vec<LitStr>> {
+    const MESSAGE: &str = "`reserved` takes a list of non-empty strings, as `reserved = [\"create\", \"uus\"]`";
+    let Expr::Array(array) = value else {
+        return Err(syn::Error::new_spanned(value, MESSAGE));
+    };
+    array.elems.iter().map(|element| word(element, MESSAGE)).collect()
 }
 
 fn ident(value: &Expr, option: &str) -> syn::Result<Ident> {

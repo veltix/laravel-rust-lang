@@ -14,5 +14,9 @@ fn ui() {
     cases.compile_fail("tests/ui/sluggable_with_own_hooks.rs");
     cases.compile_fail("tests/ui/sluggable_without_model.rs");
     cases.compile_fail("tests/ui/sluggable_unknown_field.rs");
+    cases.compile_fail("tests/ui/sluggable_fallback_not_string.rs");
+    cases.compile_fail("tests/ui/sluggable_fallback_empty.rs");
+    cases.compile_fail("tests/ui/sluggable_reserved_not_array.rs");
+    cases.compile_fail("tests/ui/sluggable_reserved_not_strings.rs");
     cases.pass("tests/ui/namespaced_key_compiles.rs");
 }

@@ -99,8 +99,19 @@ pub fn redirect(input: TokenStream) -> TokenStream {
 /// }
 /// ```
 ///
-/// Options: `to = <field>` (default `slug`), `on_update = keep | regenerate` (default `keep`), and
-/// `param = "<route parameter>"` (default: the model's route parameter, such as `post`).
+/// Options:
+/// - `from = <field>`: the `Translations` field the slugs are made from (required).
+/// - `to = <field>`: the `Translations` field that holds the slugs (default `slug`).
+/// - `on_update = keep | regenerate`: `keep` (the default) only fills languages without a slug;
+///   `regenerate` also remakes the slug of each language whose source text changed.
+/// - `param = "<route parameter>"`: the route parameter that holds the slug (default: the model's
+///   route parameter, such as `post`).
+/// - `fallback = "post"`: the text whose slug a language gets when its source text has no letters
+///   or digits, such as a title of `"!!!"`; later ones get `post-2`, `post-3`… Without it, that
+///   language gets no slug.
+/// - `reserved = ["create", "uus"]`: words a generated slug never equals, compared
+///   case-insensitively after slugifying; a title of `"Create"` gets `create-2`. Slugs set
+///   explicitly are stored as given.
 ///
 /// A model with its own `#[model(hooks)]` can't use it: implement
 /// `laravel_rust_lang::slug::Sluggable` and call `generate_on_create` and `generate_on_update`

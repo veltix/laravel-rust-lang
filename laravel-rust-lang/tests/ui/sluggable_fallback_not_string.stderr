@@ -1,0 +1,5 @@
+error: `fallback` takes a non-empty string, as `fallback = "post"`
+ --> tests/ui/sluggable_fallback_not_string.rs:4:38
+  |
+4 | #[sluggable(from = title, fallback = post)]
+  |                                      ^^^^

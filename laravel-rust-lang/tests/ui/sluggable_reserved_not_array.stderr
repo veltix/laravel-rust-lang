@@ -1,0 +1,5 @@
+error: `reserved` takes a list of non-empty strings, as `reserved = ["create", "uus"]`
+ --> tests/ui/sluggable_reserved_not_array.rs:4:38
+  |
+4 | #[sluggable(from = title, reserved = "create")]
+  |                                      ^^^^^^^^

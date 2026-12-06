@@ -39,6 +39,15 @@ pub trait Sluggable: Model + RouteModel {
     /// the model's `RouteModel::PARAMETER`.
     const SLUG_PARAMETER: &'static str = <Self as RouteModel>::PARAMETER;
 
+    /// The text whose slug a language gets when its source text has no letters or digits, such as
+    /// a title of `"!!!"`. `None` (the default) leaves that language without a slug.
+    const SLUG_FALLBACK: Option<&'static str> = None;
+
+    /// Words that generated slugs never equal, such as `create` when `/posts/create` is a route;
+    /// a title of `"Create"` gets `create-2`. Compared with the slug case-insensitively, after
+    /// slugifying the word. Slugs set explicitly are stored as given.
+    const RESERVED_SLUGS: &'static [&'static str] = &[];
+
     /// The column the slugs are made from.
     fn source() -> Column<Self, Translations>;
 
@@ -100,10 +109,13 @@ async fn fill<M: Sluggable>(
     except: Option<<M as Model>::Key>,
 ) -> laravel::Result<()> {
     for (locale, text) in source.iter() {
-        if slugs.has(locale) && !regenerate(locale) {
+        if text.is_empty() || (slugs.has(locale) && !regenerate(locale)) {
             continue;
         }
-        let base = slugify(text);
+        let mut base = slugify(text);
+        if base.is_empty() {
+            base = M::SLUG_FALLBACK.map(slugify).unwrap_or_default();
+        }
         if base.is_empty() {
             continue;
         }
@@ -113,7 +125,8 @@ async fn fill<M: Sluggable>(
     Ok(())
 }
 
-/// `base`, or `base-2`, `base-3`… whichever no other row uses as its `locale` slug.
+/// `base`, or `base-2`, `base-3`… whichever no other row uses as its `locale` slug and isn't
+/// one of [`Sluggable::RESERVED_SLUGS`].
 ///
 /// `except` is the key of the row being updated, whose own slug doesn't count.
 ///
@@ -127,11 +140,17 @@ pub async fn unique_slug<M: Sluggable>(
 ) -> laravel::Result<String> {
     let mut candidate = base.to_owned();
     let mut suffix = 1_u64;
-    while taken::<M>(&candidate, locale, except.clone()).await? {
+    while reserved::<M>(&candidate) || taken::<M>(&candidate, locale, except.clone()).await? {
         suffix += 1;
         candidate = format!("{base}-{suffix}");
     }
     Ok(candidate)
+}
+
+fn reserved<M: Sluggable>(slug: &str) -> bool {
+    M::RESERVED_SLUGS
+        .iter()
+        .any(|word| slugify(word).eq_ignore_ascii_case(slug))
 }
 
 async fn taken<M: Sluggable>(slug: &str, locale: &str, except: Option<<M as Model>::Key>) -> laravel::Result<bool> {
