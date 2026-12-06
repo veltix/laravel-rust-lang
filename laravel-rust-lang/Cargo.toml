@@ -25,6 +25,7 @@ include = [
 ]
 
 [features]
+database = ["laravel-rust/database-sqlite"]
 minijinja = ["laravel-rust/minijinja"]
 inertia = ["laravel-rust/inertia"]
 

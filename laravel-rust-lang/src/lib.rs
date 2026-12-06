@@ -13,6 +13,7 @@ mod names;
 mod provider;
 pub mod routing;
 mod switcher;
+mod translations;
 pub mod url;
 mod validation;
 
@@ -30,6 +31,7 @@ pub use middleware::{PreferredLocale, negotiate, resolve_api_locale, resolve_loc
 pub use names::native_name;
 pub use provider::LangServiceProvider;
 pub use switcher::{Alternate, alternates, hreflang, switch_locale};
+pub use translations::Translations;
 
 /// Placeholder and flattening cases `laravel-rust-lang-macros` must agree with. Each crate
 /// ships its own copy; `tests/shared_fixtures.rs` keeps them identical.
