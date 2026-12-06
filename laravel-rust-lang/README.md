@@ -7,6 +7,7 @@ Translations for Laravel for Rust applications:
 - routes served once per locale at translated URLs (`/products/5`, `/tooted/5`, `/en/products/5`), with `hreflang` links and locale-aware `route!` / `redirect!`;
 - a language switcher list for Inertia pages and MiniJinja templates;
 - translated validation messages and authorization denials;
+- dates, numbers, relative times and money formatted for the locale (ICU4X, with matching `Intl` formatters in the npm package);
 - `lang:add`, `lang:publish` and `lang:check` commands.
 
 The companion npm package, [`laravel-rust-lang`](https://github.com/veltix/laravel-rust-lang/tree/main/js), translates the same files in React, Vue and Svelte. It isn't on npm yet; its README shows how to install it from a checkout.
@@ -27,6 +28,7 @@ The crate also ships an agent skill in `skills/laravel-rust-lang/`: `SKILL.md` a
 - [Translatable fields](#translatable-fields)
 - [Slugs](#slugs)
 - [Domains per language](#domains-per-language)
+- [Dates and numbers](#dates-and-numbers)
 - [Authorization messages](#authorization-messages)
 - [Commands](#commands)
 - [Limits and caveats](#limits-and-caveats)
@@ -109,7 +111,7 @@ For a web request, the first match wins:
 
 The session is written only by an explicit choice: visiting a locale's own URL, or the `/locale/{locale}` switch endpoint. Negotiation never writes it. A guess stored in the session would stick even after the user changed their browser language or their saved preference; leaving it out lets those changes apply on the next request.
 
-API routes have no session: they use `Accept-Language`, then the default locale.
+API routes have no session. In domain mode they follow the domain's locale; in path mode they use `Accept-Language`, then the default locale.
 
 To use a signed-in user's saved language, implement `PreferredLocale` (with the `async-trait` crate) and bind it. A locale it returns that isn't in `LANG_LOCALES` is ignored:
 
@@ -372,7 +374,7 @@ A new locale therefore shows English validation messages until its `lang/{locale
 ### Behavior worth knowing
 
 - When the current locale words every message exactly as the framework does (the package's English with no `validation.*` keys in the application), the renderer steps aside and the framework's response is returned byte for byte. A `lang/en/validation.json` in the application, including the one `lang:publish` writes, adds `validation.*` keys, so English then goes through the renderer: the same wording, but no longer the framework's own response byte for byte. Delete `lang/en/validation.json` if byte-identity matters, for example to snapshot tests.
-- API routes (no session) pick the language from `Accept-Language`, so a client sending `Accept-Language: et` gets Estonian JSON errors.
+- API routes (no session) follow the domain's locale in domain mode and pick the language from `Accept-Language` in path mode, so a client sending `Accept-Language: et` gets Estonian JSON errors.
 - The package recognizes the framework's English messages to translate them. Messages longer than 4 KB aren't examined and are left as they are.
 - A renderer the application registers for `InvalidInput` itself takes precedence over the package's.
 
@@ -723,6 +725,123 @@ LANG_DOMAINS=et=myapp.test,en=myapp-en.test
 ```
 
 `https://myapp.test` is then Estonian and `https://myapp-en.test` English.
+
+## Dates and numbers
+
+The `fmt` feature (on by default) formats dates, times, relative times, numbers, percentages, file sizes and money for the current locale, from CLDR data compiled into the binary by [ICU4X](https://github.com/unicode-org/icu4x). It has Rust functions in `laravel_rust_lang::fmt`, MiniJinja filters, and matching functions in the npm package.
+
+```toml
+# Cargo.toml: leave `fmt` out to drop the ICU data
+laravel-rust-lang = { git = "https://github.com/veltix/laravel-rust-lang", default-features = false, features = ["inertia", "minijinja"] }
+```
+
+### In Rust
+
+Every function formats for the request's locale and has an `_in` variant taking the locale first (`fmt::date_in("et", ..)`).
+
+```rust
+use laravel::time::{Timestamp, ZonedDateTime, civil};
+use laravel_rust_lang::fmt::{self, Style};
+
+// The `_in` variants take the locale first; without it, the current locale is used.
+fn formats_in_a_locale() {
+    let posted: ZonedDateTime = "2026-12-06T14:05:09[Europe/Tallinn]".parse().unwrap();
+
+    assert_eq!(fmt::date_in("en", &posted, Style::Long), "December 6, 2026");
+    assert_eq!(fmt::date_in("et", &posted, Style::Medium), "6. dets 2026");
+    assert_eq!(fmt::time_in("et", &posted, Style::Short), "14:05");
+    assert_eq!(fmt::datetime_in("et", &posted, Style::Short), "06.12.26, 14:05");
+    assert_eq!(fmt::date_in("en", civil::date(2026, 12, 6), Style::Short), "12/6/26");
+
+    assert_eq!(fmt::number_in("en", 1234.5), "1,234.5");
+    assert_eq!(fmt::number_in("et", 1234.5), "1234,5");
+    assert_eq!(fmt::number_with_in("en", 1.23456, 2), "1.23");
+    assert_eq!(fmt::percent_in("en", 0.256), "26%");
+    assert_eq!(fmt::file_size_in("en", 1_258_291), "1.2\u{a0}MB");
+    assert_eq!(fmt::currency_in("en", 1234.5, "EUR"), "€1,234.50");
+    assert_eq!(fmt::currency_in("et", 1234.5, "EUR"), "1234,50\u{a0}€");
+    assert_eq!(fmt::currency_in("en", 1234.5, "jpy"), "¥1,235");
+}
+
+// In a handler, the locale is the request's and `LANG_TIMEZONE` places timestamps.
+fn formats_in_the_current_locale(created_at: Timestamp, total: f64) -> (String, String, String) {
+    (
+        fmt::datetime(created_at, Style::Medium),
+        fmt::for_humans(created_at),
+        fmt::currency(total, "EUR"),
+    )
+}
+```
+
+| Function | Result |
+| --- | --- |
+| `date(value, style)`, `time(value, style)`, `datetime(value, style)` | `Style::Short`, `Medium`, `Long` or `Full`: CLDR's lengths. Times show seconds in every style but `Short`; no style shows the time zone. |
+| `for_humans(value)` | `"3 days ago"`, `"in 2 hours"`, relative to `laravel::now()` (so a moved test clock works). |
+| `number(n)`, `number_with(n, digits)` | At most 3 fraction digits, or exactly `digits`, rounding halves away from zero. |
+| `percent(ratio)` | `0.256` is `26%`: whole percentages. |
+| `file_size(bytes)` | 1024-based `B`, `KB`, `MB`, `GB`, `TB`, with one fraction digit below 10 and a no-break space: `1.2 MB`, `1,2 MB`. |
+| `currency(amount, "EUR")` | The currency's symbol where the locale puts it, and the currency's own fraction digits. |
+
+What to expect:
+
+- **Values.** Dates take a `Timestamp`, a `ZonedDateTime`, a `civil::DateTime` or a `civil::Date` (or a reference to one). Numbers take any integer or float.
+- **Time zones.** `LANG_TIMEZONE` (an IANA name such as `Europe/Tallinn`, default `UTC`) is the zone dates are shown in; an unknown name stops the application from booting. A `Timestamp` shows in it, so `2026-12-06T22:30:00Z` is `7. detsember 2026` on Tallinn's clock. A `ZonedDateTime` keeps its own zone, except one in UTC, which shows in `LANG_TIMEZONE` like a `Timestamp`: `laravel::now()` is UTC-zoned, and you almost never want its UTC wall clock. (Set `LANG_TIMEZONE=UTC` to keep UTC.) A `civil::DateTime` or `civil::Date` shows as written. A date has no time of day, so `time` gives an empty string and `datetime` the date alone. Civil values passed to `for_humans` are read in `LANG_TIMEZONE`. Outside an application the zone is UTC.
+- **Relative times.** Always numeric (`"1 day ago"`, never "yesterday"), in whole units, floored: under 60 s in seconds, under 60 min in minutes, under 24 h in hours, under 30 days in days, under 12 30-day months in months, else 365-day years (at least 1). "Now" counts as past: `0 seconds ago`.
+- **Odd numbers.** Nothing panics. `NaN` and the infinities format with the locale's sign (`NaN`, `∞`, `-∞` in `en`, `−∞` in `et`), and negative zero, also after rounding (`-0.001` with 2 digits is `0.00`), has no sign. A large integer keeps every digit.
+- **Estonian grouping.** CLDR's minimum grouping digits for `et` is 2, so `1234.5` is `1234,5` and `12345.5` is `12 345,5` (with a no-break space).
+- **Currency.** The code is ISO 4217, in either case (`"eur"` is `"EUR"`), and the currency's minor units apply: `JPY` has none (`¥1,235`), `BHD` has three (`BHD 1.000`). A well-formed code CLDR has no data for (`"XYZ"`) shows as itself in the symbol's place (`XYZ 1,234.50`). Any other code (`"euro"`, `""`) follows the number, after a no-break space: `1,234.50 euro`. An amount that rounds to zero has no sign (`€0.00`, not `-€0.00`); negative amounts use the locale's pattern (`-€1,234.50`).
+- **Unknown locales.** A locale ICU has no data for, or that isn't a language tag, formats with `LANG_FALLBACK_LOCALE`, else ICU's root locale. Only the language, script and region count: `-u-nu-thai` and other extensions are ignored, so other numbering systems aren't supported.
+- **Calendars.** Gregorian in every locale.
+- **Caches.** ICU formatters are built once per thread and language; each cache holds at most 256 entries and starts over beyond that, so tags taken from requests can't grow it without bound.
+
+### In MiniJinja templates
+
+With the `minijinja` feature, the provider registers the filters below in the current locale and zone. Dates come as Jiff serializes them: a timestamp (`2026-12-06T22:30:00Z`), a zoned value (`2026-12-06T14:05:09+02:00[Europe/Tallinn]`, in its own zone), a civil date and time or a civil date; an integer or float is Unix seconds. Numbers come as numbers or numeric text.
+
+```html
+<time datetime="{{ post.created_at }}">{{ post.created_at|date_local("long") }}</time>
+{{ post.created_at|datetime_local }} · {{ post.created_at|for_humans_local }}
+{{ views|number }} views · {{ order.total|currency("EUR") }} · {{ upload.size|file_size }} · {{ share|percent }}
+```
+
+| Filter | Arguments |
+| --- | --- |
+| `date_local`, `datetime_local` | `style`: `"short"`, `"medium"` (default), `"long"`, `"full"`, positional or `style=`. |
+| `time_local` | `style`, `"short"` by default. |
+| `for_humans_local` | none. |
+| `number` | `digits` (none: at most 3 fraction digits). |
+| `percent`, `file_size` | none. |
+| `currency` | the ISO 4217 code. |
+
+The filters never fail on data: a missing or `none` value renders as nothing and a value that isn't a date or number (`"not a date"`) as itself, so one bad record doesn't break a page. An unknown `style` is a template error.
+
+### In Inertia pages
+
+The `lang` prop carries `timezone` (`LANG_TIMEZONE`), and the npm package's formatters use it:
+
+```ts
+import { useLang } from 'laravel-rust-lang/react';
+
+const { formatDate, formatCurrency } = useLang();
+formatDate(post.created_at, 'long'); // "7. detsember 2026"
+```
+
+See the [npm package's README](https://github.com/veltix/laravel-rust-lang/tree/main/js#formatting) for the functions. They are the same list, with the same rules, on `Intl`.
+
+### Rust and browser output
+
+Rust output comes from ICU4X's compiled CLDR data and the browser's from its own CLDR, so a string rendered on the server can differ slightly from one rendered in the browser. The package's parity tests run 157 shared cases through both and pin the differences. Two are known, and normalized in the tests only:
+
+- **`en` AM/PM.** CLDR 42+ puts a narrow no-break space (U+202F) before `AM`/`PM` (`2:05 PM`), where older browsers and Node builds with older ICU emit a plain space.
+- **`et` long dates.** CLDR's long pattern is `d. MMMM y` and browsers write `6. detsember 2026`; ICU4X 2.4 derives the long year-month-day field set from skeleton data and writes `6 detsember 2026`, without the dot. No stable ICU4X option changes it.
+
+When a page must match exactly, render the string once on the server and send it as a prop (or in HTML) instead of formatting it again in the browser; that also avoids hydration mismatches, which relative times ("in 2 hours") invite since the server's and the browser's clocks differ.
+
+### Binary size, dependencies and opting out
+
+On the playground application's release build, `fmt` adds 987,504 bytes (0.94 MiB; 53.11 MB without, 54.10 MB with). Applications that don't format anything can leave it out with `default-features = false` (and add back `database`, `inertia` and `minijinja` as needed): the `fmt` module, the filters and their ICU data are then not compiled.
+
+Relative times use `icu_experimental`, which isn't stable, so it is pinned to `=0.7.0` (with the matching ICU 2.4 crates). An application that depends on another `icu_*` version, or on `icu_experimental` itself, may fail to resolve; leave `fmt` out or align the versions. `icu_experimental` also pulls in casemap, list, normalizer and properties data that can't be turned off.
 
 ## Authorization messages
 

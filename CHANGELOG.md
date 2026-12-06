@@ -15,10 +15,18 @@ All notable changes to `laravel-rust-lang`, `laravel-rust-lang-macros` and the `
 - `Translations` is a `RouteParam`: `route!`, `redirect!` and the template `route()` use the target language's slug. The language switcher, `hreflang` and the Inertia `lang` prop use each language's own slug, and `publish_alternates(&request)` does the same for field-placeholder routes that don't use `Localized`.
 - Domains per language: `LANG_DOMAINS=et=example.ee,en=example.com` serves each language from its own domain with the same `localized` routes and no `/{locale}` prefixes. The domain's locale is authoritative (session, `PreferredLocale` and `Accept-Language` only apply on other hosts), `LANG_PREFIX_DEFAULT_LOCALE` and `LANG_DETECT_ON_ROOT` are ignored, and a host that isn't a locale domain redirects canonical URLs to the negotiated locale's domain. Boot fails on a missing, unknown or duplicate locale or host, an invalid host, or hosts differing only by port.
 - `route!`, `redirect!`, template `route()`, the language switcher, `hreflang` and the Inertia `lang` prop give absolute URLs on the target domain, and `GET /locale/{locale}` switches to it, following a `Referer` from the current origin or any locale domain. In production, `trust_hosts` replaces its default and must list `APP_URL`'s host and every locale domain.
+- Dates and numbers, with the new default `fmt` feature (`laravel_rust_lang::fmt`, CLDR data through ICU4X): `date`, `time`, `datetime` with `Style::{Short, Medium, Long, Full}`, `for_humans`, `number`, `number_with`, `percent`, `file_size` and `currency`, each with an `_in(locale, ..)` variant, for `Timestamp`, `ZonedDateTime`, `civil::DateTime` and `civil::Date`. `for_humans` follows `laravel::now()`. Nothing panics, and unknown locales use the fallback locale, else ICU root.
+- `LANG_TIMEZONE` (IANA name, default `UTC`, invalid names fail at boot) is the zone timestamps, and zoned values in UTC, show in. **`LangConfig` has a new public field, `timezone`**: code that builds a `LangConfig` with a struct literal needs it.
+- MiniJinja filters `date_local`, `time_local`, `datetime_local`, `for_humans_local`, `number`, `percent`, `file_size` and `currency`. They accept ISO 8601 text or Unix seconds and show unreadable values as they are.
+- The Inertia `lang` prop carries `timezone`.
+- API routes follow the domain's locale in domain mode (path mode keeps `Accept-Language`).
+- Adds about 0.94 MiB to a release binary; `default-features = false` leaves `fmt` out. It needs `icu_experimental`, pinned to `=0.7.0` (unstable), which can conflict with applications depending on another ICU version. `-u-nu-` numbering systems aren't supported. ICU4X writes the Estonian long date without the dot browsers write (`6 detsember 2026`), and `en` AM/PM with U+202F; see the README.
+- Fixed a broken intra-doc link that failed `cargo doc` with warnings denied when the `database` feature is off.
 
 ### npm package (`laravel-rust-lang`)
 
 - `translated(value, lang)` and `translated(value)` on every adapter's translator (`useLang()`).
+- Formatters on every translator and as standalone exports: `formatDate`, `formatTime`, `formatDateTime`, `formatRelative`, `formatNumber`, `formatPercent`, `formatFileSize` and `formatCurrency`, on `Intl` and `lang.timezone`. Dates given as numbers are Unix seconds. Needs `Intl.NumberFormat` v3 (Chrome 106+, Safari 15.4+, Node 20+).
 
 ## 0.1.0 (Unreleased)
 

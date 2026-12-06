@@ -16,6 +16,7 @@ Language switcher components, ready to copy:
 - Translatable model fields (`Translations`): [references/translatable-fields.md](references/translatable-fields.md)
 - Per-language slugs (`#[sluggable]`, `Localized<M>`): [references/slugs.md](references/slugs.md)
 - Domains per language (`LANG_DOMAINS`): [references/domains.md](references/domains.md)
+- Dates, numbers and money (`fmt`, `LANG_TIMEZONE`): [references/formatting.md](references/formatting.md)
 
 ## Install
 

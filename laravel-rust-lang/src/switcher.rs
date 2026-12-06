@@ -229,7 +229,7 @@ fn has_field_placeholder(pattern: &str) -> bool {
 
 /// Adds the page's `hreflang` links and `og:locale` to the head and publishes its switcher URLs,
 /// on a localized route whose URI has a field placeholder, such as `{post:id}`, but whose handler
-/// doesn't take [`Localized`](crate::slug::Localized). The [`hreflang`](crate::hreflang)
+/// doesn't take `Localized` (`database` feature). The [`hreflang`](crate::hreflang)
 /// middleware leaves those routes alone, since such a placeholder may hold a slug that differs
 /// per language; without this call they have no `hreflang` links. The URLs keep the route's
 /// parameters as they are in the URL. Does nothing outside localized routes.

@@ -31,6 +31,7 @@ interface LangProps {
     locales: string[]; // ['et', 'en']
     messages: Record<string, Entry>; // { 'messages.welcome': 'Tere, :name!', 'messages.apples': { one: ':count õun', other: ':count õuna' } }
     alternates: Alternate[]; // the language switcher
+    timezone?: string; // 'Europe/Tallinn': the zone formatDate and friends show timestamps in (default UTC)
 }
 
 interface Alternate {
@@ -160,6 +161,47 @@ export default function PostTitle({ post }: { post: { title: Translated } }) {
 
 Outside a framework adapter, call `translated(value, lang)` with the `lang` prop.
 
+## Formatting
+
+Dates, numbers and money in the page's language, on `Intl`, matching the crate's `fmt` module and its MiniJinja filters. Every adapter's translator has the functions below; the standalone exports of the same names take `lang` (the `lang` prop) as their last argument.
+
+| Function | Result |
+| --- | --- |
+| `formatDate(value, style?)`, `formatTime(value, style?)`, `formatDateTime(value, style?)` | `style` is `'short'`, `'medium'` (the default; `'short'` for `formatTime`), `'long'` or `'full'`. |
+| `formatRelative(value, now?)` | "2 days ago", "in 3 hours": numeric, whole units, from `now` (the clock by default), with the crate's thresholds. |
+| `formatNumber(n, digits?)` | At most 3 fraction digits, or exactly `digits` (up to 100). |
+| `formatPercent(ratio)` | `0.256` is `26%`. |
+| `formatFileSize(bytes)` | 1024-based `B` to `TB`: "1.2 MB". |
+| `formatCurrency(amount, code)` | `code` is an ISO 4217 code in either case; the currency's own fraction digits. |
+
+```ts
+import { createTranslator, formatCurrency, type LangProps } from 'laravel-rust-lang';
+
+declare const lang: LangProps; // page.props.lang: locale 'et', timezone 'Europe/Tallinn'
+
+const { formatDate, formatDateTime, formatRelative, formatNumber, formatPercent, formatFileSize } = createTranslator(lang);
+
+export const shown = [
+    formatDate('2026-12-06T22:30:00Z'), // '7. dets 2026'  (a timestamp shows in lang.timezone)
+    formatDateTime('2026-12-06T22:30:00Z', 'short'), // '07.12.26, 00:30'
+    formatRelative('2026-12-04T12:00:00Z', new Date('2026-12-06T12:00:00Z')), // '2 päeva eest'
+    formatNumber(1234.5), // '1234,5'
+    formatNumber(1.23456, 2), // '1,23'
+    formatPercent(0.256), // '26%'
+    formatFileSize(1_258_291), // '1,2 MB'
+    formatCurrency(1234.5, 'EUR', lang), // '1234,50 €'
+];
+
+// Numbers are Unix seconds, not milliseconds: `Date.now() / 1000`, or pass a `Date`.
+export const fromSeconds = formatDate(1_796_596_200); // '7. dets 2026'
+```
+
+- **Values.** A date is a `Date`, **Unix seconds** (a number, as the Rust side serializes), or the text Jiff writes: a timestamp, a zoned value, a civil date and time or a civil date. Do not pass `Date.now()`, which is milliseconds. A number is a `number`, a `bigint` or numeric text.
+- **Zones.** `lang.timezone` (the crate's `LANG_TIMEZONE`) is the zone timestamps, and zoned values in `UTC`, show in; other zoned values keep their zone and civil values show as written. A zoned string without a UTC offset isn't formatted (it would otherwise read in the browser's zone) and comes back as written. Years outside four digits (extended years) aren't supported.
+- **Soft failure.** A value that can't be read comes back as written (`null` and `undefined` as an empty string); nothing throws. An unknown locale or time zone falls back to `fallback_locale`, then the browser's, and to UTC.
+- **Browsers.** Needs `Intl.NumberFormat` v3: Chrome 106+, Safari 15.4+, Node 20+.
+- **Same as Rust, nearly.** The parity tests run 157 shared cases through both sides. Two differences are known: `en` times put U+202F before AM/PM in Rust, where older browsers use a plain space, and the Estonian long date is `6. detsember 2026` in browsers but `6 detsember 2026` from ICU4X. When a string must match the server's exactly, render it on the server and send it as a prop.
+
 ## Language switchers
 
 `alternates` lists one entry per locale, in the server's `LANG_LOCALES` order. Render each as a plain `<a href>`, not Inertia's `<Link>`: switching must be a full page load so the server renders the root view (`<html lang>`, `hreflang` links) and every prop in the new language, and so a `/locale/{locale}` link, which writes the session, can never be prefetched by a hover.
@@ -212,6 +254,10 @@ npx vitest run
 `exports` point at `dist/`, which isn't committed. An app developed against a local checkout (`"laravel-rust-lang": "file:../laravel-rust-lang/js"`) can alias `laravel-rust-lang` and `laravel-rust-lang/react` to `src/` in its `vite.config.ts` and `tsconfig.json`, so it builds and type-checks without building the package first. Run `npm ci` here too, since the sources resolve their imports from this directory, allow the directory in Vite's `server.fs.allow`, and list the framework packages in `resolve.dedupe` so the app keeps a single React and Inertia.
 
 The tests include the language switchers documented in the crate's skill: `test/fixtures/docs/` holds verbatim copies of the React and Svelte samples (a test fails when they drift from the Markdown), and the Vue samples are compiled straight from `references/vue.md`.
+
+The formatting sample above is a verbatim copy in `test/fixtures/docs/formatting.ts` (also checked against the skill's `references/formatting.md`).
+
+`test/fixtures/formatting-intl.json` is the shared fixture for the formatters, a copy of the crate's `laravel-rust-lang/tests-shared/formatting-intl.json`, run by `npx vitest run` here and `cargo test -p laravel-rust-lang --test fmt_parity`.
 
 `test/fixtures/formatting.json` is a copy of the crate's `laravel-rust-lang/tests-shared/formatting.json`: `npx vitest run` here and `cargo test -p laravel-rust-lang --test formatting_parity` run the same cases, keeping the two formatters in step, and `cargo test -p laravel-rust-lang --test shared_fixtures` fails when the copies differ.
 
