@@ -41,6 +41,7 @@ axum = { version = "0.8", default-features = false }
 http = "1"
 icu_locale_core = "2.4.0"
 icu_plurals = "2.4.0"
+deunicode = "1.6"
 laravel-rust-lang-macros = { path = "../laravel-rust-lang-macros", version = "=0.1.0" }
 laravel-rust = { version = "0.2", default-features = false }
 percent-encoding = "2.3"

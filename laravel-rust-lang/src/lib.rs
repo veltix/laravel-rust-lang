@@ -12,6 +12,7 @@ mod middleware;
 mod names;
 mod provider;
 pub mod routing;
+pub mod slug;
 mod switcher;
 mod translations;
 pub mod url;
