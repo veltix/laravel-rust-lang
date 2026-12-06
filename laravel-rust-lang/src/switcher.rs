@@ -136,24 +136,35 @@ pub(crate) fn with_query(mut url: String, query: Option<&str>) -> String {
 /// `GET /locale/{locale}`: remembers the locale in the session and returns to the referring
 /// page in that locale. Only a same-origin `Referer` is followed; otherwise it goes to `/`.
 ///
+/// With `LANG_DOMAINS`, it goes to the locale's domain: a `Referer` from the current origin or
+/// from any locale's domain, on the request's scheme, is followed there, and anything else
+/// goes to that domain's `/`.
+///
 /// # Errors
 ///
 /// A `404` for a locale that isn't in `LANG_LOCALES`.
 pub async fn switch_locale(Params(locale): Params<String>, request: Request) -> laravel::Result<Redirect> {
-    if with_config(|config| config.supports(&locale)) != Some(true) {
+    let Some(origin) = with_config(|config| {
+        config
+            .supports(&locale)
+            .then(|| config.locale_origin(&locale, &request.origin()).unwrap_or_default())
+    })
+    .flatten() else {
         return Err(laravel::abort(404));
-    }
+    };
     request.session()?.put(SESSION_KEY, &locale);
     Ok(Redirect::to(
-        return_url(&request, &locale).unwrap_or_else(|| "/".to_owned()),
+        return_url(&request, &locale, &origin).unwrap_or_else(|| format!("{origin}/")),
     ))
 }
 
-/// The referring page in `locale` when it's a localized route, else as it was.
-fn return_url(request: &Request, locale: &str) -> Option<String> {
+/// The referring page in `locale` when it's a localized route, else as it was, on `origin`,
+/// the locale's domain or, in path-prefix mode, empty.
+fn return_url(request: &Request, locale: &str, origin: &str) -> Option<String> {
     let referer: Uri = request.header("referer")?.parse().ok()?;
-    let origin = format!("{}://{}", referer.scheme_str()?, referer.authority()?);
-    if !origin.eq_ignore_ascii_case(&request.origin()) {
+    let scheme = referer.scheme_str()?;
+    let authority = referer.authority()?;
+    if !trusted_referer(request, scheme, authority.as_str()) {
         return None;
     }
     let path = referer.path();
@@ -161,7 +172,7 @@ fn return_url(request: &Request, locale: &str) -> Option<String> {
     if path.starts_with("//") || path.contains('\\') {
         return None;
     }
-    if let Some(found) = registry::match_path(&request.host(), path) {
+    if let Some(found) = registry::match_path(authority.host(), path) {
         let url = registry::alternates_for_pattern(
             found.domain.as_deref(),
             &found.pattern,
@@ -175,7 +186,22 @@ fn return_url(request: &Request, locale: &str) -> Option<String> {
             return Some(with_query(url, referer.query()));
         }
     }
-    Some(with_query(path.to_owned(), referer.query()))
+    Some(with_query(format!("{origin}{path}"), referer.query()))
+}
+
+/// Whether a `Referer` from `scheme://authority` is the application's own page: the current
+/// origin, or with `LANG_DOMAINS` a locale's domain on the request's scheme.
+fn trusted_referer(request: &Request, scheme: &str, authority: &str) -> bool {
+    let current = request.origin();
+    if format!("{scheme}://{authority}").eq_ignore_ascii_case(&current) {
+        return true;
+    }
+    // `user@host` isn't a page of `host`.
+    !authority.contains('@')
+        && current
+            .split_once("://")
+            .is_some_and(|(current, _)| current.eq_ignore_ascii_case(scheme))
+        && with_config(|config| config.domain_mode() && config.locale_of_host(authority).is_some()) == Some(true)
 }
 
 /// On a locale's URL of a localized route: `hreflang` links to every locale's URL, `x-default`

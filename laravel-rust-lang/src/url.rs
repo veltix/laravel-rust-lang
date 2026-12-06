@@ -8,7 +8,7 @@ use laravel::url::RouteParams;
 
 use crate::locale::UrlScope;
 use crate::routing::Variant;
-use crate::routing::registry::{self, Registration, dispatch_locale_index};
+use crate::routing::registry::{self, Registration, dispatch_locale_index, on_locale_domain};
 
 /// The URL of `handler`'s route in `locale`, else the current locale, for a handler registered
 /// in [`localized`](crate::routing::LocalizedRoutes::localized); the framework's URL otherwise.
@@ -32,7 +32,8 @@ where
             index,
             N => laravel::url::route(Variant::<H, N>(handler), params),
             _ => Err(no_url(&format!("index {index}"))),
-        ),
+        )
+        .map(|url| on_locale_domain(url, &locale)),
     };
     if scope.missing() {
         return Err(no_translated_param(&locale));
@@ -58,7 +59,10 @@ where
         Registration::Canonical => Redirect::route(handler, params),
         Registration::Variant(index) => dispatch_locale_index!(
             index,
-            N => Redirect::route(Variant::<H, N>(handler), params),
+            N => match laravel::url::route(Variant::<H, N>(handler), params) {
+                Ok(url) => Redirect::to(on_locale_domain(url, &locale)),
+                Err(error) => failed_redirect(&error),
+            },
             _ => failed_redirect(&no_url(&format!("index {index}"))),
         ),
     };

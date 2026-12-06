@@ -10,6 +10,7 @@ use super::canonical::{Canonical, DetectOnRoot, Shared};
 use super::registry::{self, Builder, LocaleRoute, MAX_LOCALES, dispatch_locale_index};
 use crate::config::LangConfig;
 use crate::format::Entry;
+use crate::locale::with_config;
 use crate::middleware::SESSION_KEY;
 
 static APPLICATIONS: AtomicU64 = AtomicU64::new(0);
@@ -265,10 +266,17 @@ fn register_on_domains<H, T, R>(
     let build: Builder = {
         let handler = handler.clone();
         Arc::new(move |index, positional, named| {
-            dispatch_locale_index!(
+            let url = dispatch_locale_index!(
                 index,
                 N => registry::url(Variant::<H, N>(handler.clone()), positional, named),
                 _ => Err(laravel::abort_with(500, format!("laravel-rust-lang: no locale has index {index}"))),
+            )?;
+            // The request's configuration, as several applications may share the registry.
+            Ok(
+                match with_config(|config| config.locales.get(index).cloned()).flatten() {
+                    Some(locale) => registry::on_locale_domain(url, &locale),
+                    None => url,
+                },
             )
         })
     };

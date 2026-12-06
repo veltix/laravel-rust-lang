@@ -61,20 +61,42 @@ impl LangConfig {
             .map(|(_, host)| host)
     }
 
-    /// The locale served from `host`, ignoring case and a default port.
+    /// The locale served from `host`, ignoring case and any port, as the router matches a
+    /// locale's domain routes.
     #[must_use]
     pub fn locale_of_host(&self, host: &str) -> Option<&str> {
-        let host = canonical_host(host);
+        let host = bare_host(host);
         self.domain_entries()
-            .find(|(_, entry)| canonical_host(entry) == host)
+            .find(|(_, entry)| bare_host(entry) == host)
             .map(|(locale, _)| locale)
     }
 
     /// The domain a locale's routes are registered on: its host in lowercase, without a port,
     /// which a route's domain can't have.
     pub(crate) fn route_domain(&self, locale: &str) -> Option<String> {
-        let host = self.domain_of(locale)?.to_ascii_lowercase();
-        Some(host.split(':').next().unwrap_or_default().to_owned())
+        Some(bare_host(self.domain_of(locale)?))
+    }
+
+    /// The origin of `locale`'s URLs in domain mode, for a request to `current` (such as
+    /// `http://et.test:1234`): the current origin on the locale's own domain, else the request's
+    /// scheme on the locale's host with its configured port, other than `80` or `443`. Another
+    /// domain doesn't share the request's port. `None` in path-prefix mode.
+    pub(crate) fn locale_origin(&self, locale: &str, current: &str) -> Option<String> {
+        let host = self.route_domain(locale)?;
+        let (scheme, authority) = current.split_once("://")?;
+        let authority = authority.split('/').next().unwrap_or_default();
+        if bare_host(authority) == host {
+            return Some(format!("{scheme}://{authority}"));
+        }
+        let port = self
+            .domain_of(locale)?
+            .split_once(':')
+            .map(|(_, port)| port)
+            .filter(|port| !matches!(*port, "80" | "443"));
+        Some(match port {
+            Some(port) => format!("{scheme}://{host}:{port}"),
+            None => format!("{scheme}://{host}"),
+        })
     }
 
     /// The non-empty `LANG_DOMAINS` entries: an empty value or a trailing comma adds none.
@@ -116,6 +138,12 @@ impl LangConfig {
             let canonical = canonical_host(host);
             if seen_hosts.contains(&canonical) {
                 return Err(format!("LANG_DOMAINS uses the domain `{host}` more than once."));
+            }
+            // The router matches a domain by host alone, so a port can't tell two locales apart.
+            if seen_hosts.iter().any(|seen| bare_host(seen) == bare_host(host)) {
+                return Err(format!(
+                    "LANG_DOMAINS hosts must differ by more than their port: `{host}` is used twice."
+                ));
             }
             seen_locales.push(locale);
             seen_hosts.push(canonical);
@@ -168,6 +196,11 @@ fn canonical_host(host: &str) -> String {
         Some(bare) => bare.to_owned(),
         None => host,
     }
+}
+
+/// A host in lowercase without its port.
+fn bare_host(host: &str) -> String {
+    host.split(':').next().unwrap_or_default().to_ascii_lowercase()
 }
 
 fn valid_host(host: &str) -> bool {

@@ -187,7 +187,19 @@ async fn boot_fails_for_invalid_hosts() {
 }
 
 #[laravel::test]
-async fn locale_of_host_ignores_case_and_default_ports() {
+async fn boot_fails_for_hosts_differing_only_by_port() {
+    for bad in ["et=a.test:8000,en=a.test:9000", "et=a.test,en=A.test:8000"] {
+        assert!(
+            boot_error(bad)
+                .await
+                .contains("LANG_DOMAINS hosts must differ by more than their port"),
+            "{bad}"
+        );
+    }
+}
+
+#[laravel::test]
+async fn locale_of_host_ignores_case_and_ports() {
     let app = domain_app("et=Example.EE,en=example.com:8080");
     app.boot().await.unwrap();
     let config = config_of(&app);
@@ -196,9 +208,10 @@ async fn locale_of_host_ignores_case_and_default_ports() {
     assert_eq!(config.locale_of_host("EXAMPLE.ee"), Some("et"));
     assert_eq!(config.locale_of_host("example.ee:443"), Some("et"));
     assert_eq!(config.locale_of_host("example.ee:80"), Some("et"));
-    assert_eq!(config.locale_of_host("example.ee:8080"), None);
+    // As the router matches a domain route: by host, whatever the port.
+    assert_eq!(config.locale_of_host("example.ee:8080"), Some("et"));
     assert_eq!(config.locale_of_host("example.com:8080"), Some("en"));
-    assert_eq!(config.locale_of_host("example.com"), None);
+    assert_eq!(config.locale_of_host("example.com"), Some("en"));
     assert_eq!(config.locale_of_host("other.test"), None);
 }
 

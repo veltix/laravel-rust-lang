@@ -561,6 +561,21 @@ fn match_pattern(pattern: &str, segments: &[String]) -> Option<(Vec<u8>, Capture
     remaining.is_empty().then_some((ranks, params))
 }
 
+/// `url`, which `localized` built for `locale` in domain mode, on the origin that locale's links
+/// use: the framework puts a domain route's URL on the request's port, which another domain
+/// doesn't share. Unchanged in path-prefix mode.
+pub(crate) fn on_locale_domain(url: String, locale: &str) -> String {
+    let current = laravel::url::to("/");
+    let Some(origin) = crate::locale::with_config(|config| config.locale_origin(locale, &current)).flatten() else {
+        return url;
+    };
+    let Some((_, rest)) = url.split_once("://") else {
+        return url;
+    };
+    let path = rest.find(['/', '?', '#']).map_or("", |start| &rest[start..]);
+    format!("{origin}{path}")
+}
+
 /// The URL of `handler`'s route, from positional or named string parameters.
 pub(crate) fn url<H: RouteHandler<T>, T>(
     handler: H,

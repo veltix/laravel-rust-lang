@@ -83,14 +83,13 @@ pub(crate) async fn negotiated_locale(request: &Request, config: &LangConfig) ->
     }
 }
 
-/// The locale whose `LANG_DOMAINS` host, port included, the request was made to.
+/// The locale whose `LANG_DOMAINS` host the request was made to, whatever the port, as the
+/// router matches the locale's domain routes.
 fn domain_locale(request: &Request, config: &LangConfig) -> Option<String> {
     if !config.domain_mode() {
         return None;
     }
-    let origin = request.origin();
-    let authority = origin.split_once("://").map_or(origin.as_str(), |(_, rest)| rest);
-    config.locale_of_host(authority).map(str::to_owned)
+    config.locale_of_host(&request.host()).map(str::to_owned)
 }
 
 /// The supported locale remembered in the session by an explicit choice.
