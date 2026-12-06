@@ -7,7 +7,8 @@
 //! ignored. Nothing here panics: `NaN` and infinities format as `NaN` and `∞` with the locale's
 //! sign (`-∞` in `en`, `−∞` in `et`), and negative zero, also after rounding, formats as `0`.
 //!
-//! Dates use the Gregorian calendar in every locale. Timestamps show in `LANG_TIMEZONE`, and
+//! Dates use the Gregorian calendar in every locale. Timestamps, and zoned values in UTC (as
+//! [`laravel::now()`] returns), show in `LANG_TIMEZONE`; zoned values in other zones keep their own.
 //! [`for_humans`] measures from [`laravel::now()`], so tests can move the clock.
 
 mod currency;

@@ -208,3 +208,17 @@ async fn for_humans_reads_civil_values_in_the_configured_time_zone(app: Applicat
     let zoned = sunday_afternoon();
     assert_eq!(for_humans_in("en", &zoned), "10 hours ago");
 }
+
+#[laravel::test(app = in_tallinn)]
+async fn the_clocks_utc_value_shows_in_the_configured_time_zone(app: Application) {
+    app.travel_to("2026-12-06T22:30:00Z".parse::<Timestamp>().unwrap());
+    // `laravel::now()` is a UTC `ZonedDateTime`, which shows like a `Timestamp`.
+    assert_eq!(date_in("en", laravel::now(), Style::Long), "December 7, 2026");
+    assert_eq!(time_in("en", laravel::now(), Style::Short), format!("12:30{NNBSP}AM"));
+    let utc: ZonedDateTime = "2026-12-06T22:30:00[UTC]".parse().unwrap();
+    assert_eq!(date_in("en", &utc, Style::Long), "December 7, 2026");
+    // Any other zone keeps its own.
+    let tokyo: ZonedDateTime = "2026-12-06T22:30:00[Asia/Tokyo]".parse().unwrap();
+    assert_eq!(date_in("en", &tokyo, Style::Long), "December 6, 2026");
+    assert_eq!(time_in("en", &tokyo, Style::Short), format!("10:30{NNBSP}PM"));
+}

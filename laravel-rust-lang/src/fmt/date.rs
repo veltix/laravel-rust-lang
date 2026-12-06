@@ -23,7 +23,8 @@ pub enum Style {
 }
 
 /// A point in time the date functions accept: a [`Timestamp`], shown in `LANG_TIMEZONE`
-/// (UTC outside an application); a [`ZonedDateTime`], shown in its own time zone; a
+/// (UTC outside an application); a [`ZonedDateTime`], shown in its own time zone, except one in
+/// UTC (as [`laravel::now()`] returns), which shows like a [`Timestamp`]; a
 /// [`civil::DateTime`] or a [`civil::Date`], shown as written. A date has no time of day, so
 /// [`time`] shows nothing for it and [`datetime`] shows the date alone. References to these
 /// work too.
@@ -53,7 +54,10 @@ impl private::Sealed for Timestamp {
 }
 
 impl private::Sealed for ZonedDateTime {
-    fn civil(&self, _: &TimeZone) -> (civil::Date, Option<civil::Time>) {
+    fn civil(&self, zone: &TimeZone) -> (civil::Date, Option<civil::Time>) {
+        if self.time_zone().iana_name() == Some("UTC") {
+            return self.timestamp().civil(zone);
+        }
         (self.date(), Some(self.time()))
     }
 

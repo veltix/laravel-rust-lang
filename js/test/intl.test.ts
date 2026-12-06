@@ -54,7 +54,7 @@ function run(lang: Translator, fn: string, args: unknown[]): string {
  * where CLDR has U+202F (before AM/PM), and writes et's long date with a dot after the day. */
 function normalize(fn: string, locale: string, style: unknown, text: string): string {
     if (!['date', 'time', 'datetime'].includes(fn)) return text;
-    const spaced = text.replaceAll(' ', ' ');
+    const spaced = text.replaceAll('\u202f', ' ');
     return locale === 'et' && style === 'long' ? spaced.replace(/^(\d+)\. /, '$1 ') : spaced;
 }
 
@@ -69,12 +69,29 @@ describe('shared intl fixture', () => {
         }
     }
 
-    it('only normalizes dates and times', () => {
-        const normalized = fixture.cases.filter(
-            (c) => normalize(c.fn, 'et', c.args[1], c.expected.et) !== c.expected.et ||
-                normalize(c.fn, 'en', c.args[1], c.expected.en) !== c.expected.en,
-        );
-        expect(normalized.every((c) => ['date', 'time', 'datetime'].includes(c.fn))).toBe(true);
+    it('normalizes exactly the documented differences', () => {
+        const changed = (locale: 'et' | 'en') =>
+            fixture.cases
+                .map((c, i) => [i, c] as const)
+                .filter(([, c]) => normalize(c.fn, locale, c.args[1], c.expected[locale]) !== c.expected[locale])
+                .map(([i]) => i);
+        const withNarrowSpace = fixture.cases
+            .map((c, i) => [i, c] as const)
+            .filter(([, c]) => c.expected.en.includes('\u202f'))
+            .map(([i]) => i);
+        // The fixture holds ICU4X's text, so only U+202F is left to normalize in it.
+        expect(changed('en')).toEqual(withNarrowSpace);
+        expect(changed('et')).toEqual([]);
+        expect(withNarrowSpace.length).toBeGreaterThan(0);
+        expect(withNarrowSpace.every((i) => ['time', 'datetime'].includes(fixture.cases[i].fn))).toBe(true);
+    });
+
+    it('normalizes V8 text to ICU4X text for dates and times alone', () => {
+        expect(normalize('date', 'et', 'long', '7. detsember 2026')).toBe('7 detsember 2026');
+        expect(normalize('datetime', 'et', 'long', '7. detsember 2026, kell 0:30:00')).toBe('7 detsember 2026, kell 0:30:00');
+        expect(normalize('date', 'et', 'medium', '7. dets 2026')).toBe('7. dets 2026');
+        expect(normalize('time', 'en', 'short', '12:30\u202fAM')).toBe('12:30 AM');
+        expect(normalize('number', 'en', undefined, '1\u202f000')).toBe('1\u202f000');
     });
 });
 
@@ -123,6 +140,19 @@ describe('date inputs', () => {
         expect(createTranslator(null).formatNumber(1234.5)).toBe('1,234.5');
     });
 
+    it('does not guess the zone of a zoned value without an offset', () => {
+        // new Date() would read it in the host's zone; passed through instead.
+        expect(en.formatDate('2026-12-06T14:05:09[Europe/Tallinn]')).toBe('2026-12-06T14:05:09[Europe/Tallinn]');
+        expect(en.formatRelative('2026-12-06T14:05:09[Europe/Tallinn]', '2026-12-06T12:00:00Z')).toBe(
+            '2026-12-06T14:05:09[Europe/Tallinn]',
+        );
+        expect(en.formatTime('2026-12-06T14:05:09+02:00[Europe/Tallinn]', 'short')).toMatch(/^2:05\sPM$/);
+    });
+
+    it('shows a UTC zoned value like a timestamp, in the configured zone', () => {
+        expect(en.formatDate('2026-12-06T22:30:00+00:00[UTC]', 'long')).toBe('December 7, 2026');
+    });
+
     it('reads civil values in the time zone for relative times', () => {
         const now = '2026-12-06T22:30:00Z';
         expect(en.formatRelative('2026-12-06', now)).toBe('1 day ago');
@@ -157,5 +187,30 @@ describe('numbers', () => {
     it('shows a code it cannot use after the number', () => {
         expect(en.formatCurrency(1234.5, '')).toBe('1,234.50');
         expect(en.formatCurrency(1234.5, '€')).toBe('1,234.50 €');
+    });
+});
+
+describe('caching', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('asks Intl once about each locale and zone, failures included', () => {
+        const locales = vi.spyOn(Intl.NumberFormat, 'supportedLocalesOf');
+        const lang = createTranslator({ ...props('xx-cache-probe', 'Mars/Cache-Probe'), fallback_locale: 'en-cache-probe' });
+        for (let i = 0; i < 3; i++) {
+            lang.formatDate('2026-12-06T22:30:00Z');
+            lang.formatDate('2026-12-06T22:30:00+00:00[Mars/Cache-Probe-2]');
+            lang.formatNumber(1);
+        }
+        const asked = locales.mock.calls.map(([tag]) => tag);
+        expect(asked.filter((tag) => tag === 'xx-cache-probe')).toHaveLength(1);
+        expect(asked.filter((tag) => tag === 'en-cache-probe')).toHaveLength(1);
+    });
+
+    it('does not rebuild a failing zone formatter', () => {
+        const construct = vi.spyOn(Intl, 'DateTimeFormat');
+        const lang = createTranslator(props('en', 'Mars/Cache-Probe-3'));
+        for (let i = 0; i < 3; i++) lang.formatDate('2026-12-06T22:30:00Z');
+        const failing = construct.mock.calls.filter(([, options]) => options?.timeZone === 'Mars/Cache-Probe-3');
+        expect(failing).toHaveLength(1);
     });
 });

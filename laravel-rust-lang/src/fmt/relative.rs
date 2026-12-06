@@ -18,7 +18,7 @@ const YEAR: u64 = 365 * DAY;
 /// locale: `"3 days ago"`, `"in 2 hours"`. Counts are whole and always numeric (`"1 day ago"`,
 /// never `"yesterday"`), in the largest unit that fits: seconds under a minute, minutes under an
 /// hour, hours under a day, days under 30 days, 30-day months under 12 of them, else 365-day
-/// years (at least one). The present counts as past: `"0 seconds ago"`. Civil values are read in
+/// years (at least one). Zoned values are exact moments, whatever their zone. The present counts as past: `"0 seconds ago"`. Civil values are read in
 /// `LANG_TIMEZONE`; a date is its midnight.
 #[must_use]
 pub fn for_humans(value: impl Instant) -> String {

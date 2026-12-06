@@ -15,7 +15,7 @@ type Lang = Pick<LangProps, 'locale' | 'fallback_locale' | 'timezone'> | null | 
 
 // These mirror `laravel_rust_lang::fmt` and are checked against it by formatting-intl.json.
 
-/** The date of `value`; timestamps show in `lang.timezone`, zoned values in their own zone. */
+/** The date of `value`; timestamps and UTC zoned values show in `lang.timezone`, other zoned values in their own zone. */
 export function formatDate(value: DateInput, style: Style | undefined, lang: Lang): string {
     const moment = momentOf(value, timeZone(lang));
     if (!moment) return asIs(value);
@@ -173,8 +173,12 @@ function momentOf(value: DateInput, zone: string): Moment | null {
     if (typeof value !== 'string') return null;
     const zoned = ZONED.exec(value);
     if (zoned) {
+        // Without an offset `new Date()` would read the time in the host's zone.
+        if (!OFFSET.test(zoned[1])) return null;
         const date = new Date(zoned[1]);
-        return valid(date) && knownZone(zoned[2]) ? { date, zone: zoned[2], civil: false, dateOnly: false } : null;
+        if (!valid(date) || !knownZone(zoned[2])) return null;
+        // As in Rust, a value in UTC (what `now()` returns) is an instant: shown in the configured zone.
+        return { date, zone: zoned[2] === 'UTC' ? zone : zoned[2], civil: false, dateOnly: false };
     }
     if (OFFSET.test(value)) return momentOf(new Date(value), zone);
     const civil = CIVIL.exec(value);
@@ -245,12 +249,14 @@ function timeZone(lang: Lang): string {
 }
 
 function knownZone(zone: string): boolean {
-    try {
-        dateTimeFormat('en-US', zone, {});
-        return true;
-    } catch {
-        return false;
-    }
+    return remembered(`zone|${zone}`, () => {
+        try {
+            dateTimeFormat('en-US', zone, {});
+            return true;
+        } catch {
+            return false;
+        }
+    });
 }
 
 /** `lang.locale` when Intl knows it, else `fallback_locale`, else Intl's default. */
@@ -259,11 +265,13 @@ function locale(lang: Lang): string | undefined {
 }
 
 function supported(tag: string): boolean {
-    try {
-        return Intl.NumberFormat.supportedLocalesOf(tag).length > 0;
-    } catch {
-        return false;
-    }
+    return remembered(`locale|${tag}`, () => {
+        try {
+            return Intl.NumberFormat.supportedLocalesOf(tag).length > 0;
+        } catch {
+            return false;
+        }
+    });
 }
 
 function numberFormat(tag: string | undefined, options: Intl.NumberFormatOptions): Intl.NumberFormat {
@@ -288,4 +296,17 @@ function cached<T>(key: string, make: () => T): T {
     if (formatters.size >= FORMATTERS_LIMIT) formatters.clear();
     formatters.set(key, made);
     return made;
+}
+
+const answers = new Map<string, boolean>();
+
+/** Whether Intl knows a tag or zone, which requests can make up: kept, bounded, so failures
+ * aren't retried on every call. */
+function remembered(key: string, check: () => boolean): boolean {
+    const known = answers.get(key);
+    if (known !== undefined) return known;
+    const answer = check();
+    if (answers.size >= FORMATTERS_LIMIT) answers.clear();
+    answers.set(key, answer);
+    return answer;
 }
