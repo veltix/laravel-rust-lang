@@ -1,10 +1,12 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Display;
+use std::rc::Rc;
 
 use fixed_decimal::{Decimal, Sign, SignedRoundingMode, UnsignedRoundingMode};
 use icu_decimal::DecimalFormatter;
 use icu_experimental::dimension::percent::formatter::PercentFormatter;
+use icu_locale::{LanguageIdentifier, Locale};
 use writeable::Writeable;
 
 /// A Rust number the formatting functions accept: any integer or float.
@@ -123,19 +125,41 @@ impl Value {
     }
 }
 
-/// The formatters of one locale. Construction only fails without data, which compiled data
+/// The formatters of one language. Construction only fails without data, which compiled data
 /// always has; a missing formatter falls back to plain digits.
 struct Formatters {
     decimal: Option<DecimalFormatter>,
     percent: Option<PercentFormatter<DecimalFormatter>>,
 }
 
+thread_local! {
+    // ICU4X formatters hold `Rc` data and are neither `Send` nor `Sync`, so the cache is per
+    // thread. It is keyed by language, script and region, of which CLDR has a bounded set.
+    static FORMATTERS: RefCell<HashMap<LanguageIdentifier, Rc<Formatters>>> = RefCell::default();
+}
+
 impl Formatters {
-    fn new(locale: &icu_locale::Locale) -> Self {
-        Self {
-            decimal: DecimalFormatter::try_new(locale.into(), Default::default()).ok(),
-            percent: PercentFormatter::try_new(locale.into(), Default::default()).ok(),
+    fn of(language: LanguageIdentifier) -> Rc<Self> {
+        if let Some(cached) = FORMATTERS.with_borrow(|cache| cache.get(&language).cloned()) {
+            return cached;
         }
+        let formatters = Rc::new(Self::new(&Locale::from(language.clone())));
+        FORMATTERS.with_borrow_mut(|cache| cache.insert(language, Rc::clone(&formatters)));
+        formatters
+    }
+
+    fn new(locale: &Locale) -> Self {
+        let decimal = DecimalFormatter::try_new(locale.into(), Default::default()).ok();
+        let percent = decimal.clone().and_then(|decimal| {
+            PercentFormatter::try_new_with_decimal_formatter_unstable(
+                &super::data::Data,
+                locale.into(),
+                decimal,
+                Default::default(),
+            )
+            .ok()
+        });
+        Self { decimal, percent }
     }
 
     fn write(&self, style: Style, value: &Decimal) -> String {
@@ -157,27 +181,17 @@ impl Formatters {
 }
 
 fn format(locale: &str, number: impl Number, style: Style, fraction: Fraction) -> String {
-    // ICU4X formatters hold `Rc` data and are neither `Send` nor `Sync`, so the cache is per thread.
-    thread_local! {
-        static CACHE: RefCell<HashMap<String, Formatters>> = RefCell::default();
-    }
-
-    let locale = super::icu_locale(locale);
-    CACHE.with_borrow_mut(|cache| {
-        let formatters = cache
-            .entry(locale.to_string())
-            .or_insert_with(|| Formatters::new(&locale));
-        match Value::of(number) {
-            Value::Finite(mut decimal) => {
-                if matches!(style, Style::Percent) {
-                    decimal.multiply_pow10(2);
-                }
-                formatters.write(style, &rounded(decimal, fraction))
+    let formatters = Formatters::of(super::icu_language(locale));
+    match Value::of(number) {
+        Value::Finite(mut decimal) => {
+            if matches!(style, Style::Percent) {
+                decimal.multiply_pow10(2);
             }
-            Value::NotANumber => formatters.write_symbol(style, Sign::None, "NaN"),
-            Value::Infinite(sign) => formatters.write_symbol(style, sign, "∞"),
+            formatters.write(style, &rounded(decimal, fraction))
         }
-    })
+        Value::NotANumber => formatters.write_symbol(style, Sign::None, "NaN"),
+        Value::Infinite(sign) => formatters.write_symbol(style, sign, "∞"),
+    }
 }
 
 fn rounded(mut decimal: Decimal, fraction: Fraction) -> Decimal {
@@ -308,5 +322,20 @@ mod tests {
             assert_eq!(percent_in(unknown, 0.5), "50%", "{unknown:?}");
         }
         assert_eq!(number_in("et-EE", 12345.5), format!("12{NBSP}345,5"));
+    }
+
+    #[test]
+    fn requested_tags_do_not_grow_the_caches() {
+        for i in 0..500 {
+            assert_eq!(number_in(&format!("en-u-va-x{i:04}"), 12345.5), "12,345.5");
+        }
+        assert_eq!(FORMATTERS.with_borrow(HashMap::len), 1);
+        assert!(super::super::known_tags() <= super::super::KNOWN_TAGS_LIMIT);
+    }
+
+    #[test]
+    fn unicode_extensions_are_ignored() {
+        assert_eq!(number_in("en-u-nu-thai", 12), "12");
+        assert_eq!(number_in("et-EE-u-nu-latn", 12345.5), format!("12{NBSP}345,5"));
     }
 }
