@@ -6,7 +6,9 @@ use laravel::model::{create, model};
 use laravel::prelude::*;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel_rust_lang::{LangServiceProvider, Translations, lang_files, rules};
+use laravel::validation::{Rules, ValidatesRequest};
+use laravel_rust_lang::rules::{self, LocaleRule};
+use laravel_rust_lang::{LangServiceProvider, Translations, lang_files};
 use serde_json::{Value, json};
 
 laravel::db::migrations!(fn migrations = "tests/fixtures/migrations");
@@ -18,31 +20,56 @@ pub struct Post {
     pub body: Option<Translations>,
 }
 
-#[laravel::input]
-#[validate(anyone)]
-struct DefaultTitle {
-    #[validate(required, rules::required_default_locale())]
-    title: Translations,
+/// Each language's error under its own key, through `ValidatesRequest::rules`.
+macro_rules! per_locale_input {
+    ($name:ident, $rule:expr $(, $setting:meta)?) => {
+        #[laravel::input]
+        struct $name {
+            #[validate(required $(, $setting)?)]
+            title: Translations,
+        }
+
+        impl ValidatesRequest for $name {
+            async fn authorize(_request: &Request) -> laravel::Result<bool> {
+                Ok(true)
+            }
+
+            async fn rules(&self, _request: &Request, rules: Rules) -> laravel::Result<Rules> {
+                Ok(rules::per_locale(rules, "title", $rule))
+            }
+        }
+    };
 }
+
+per_locale_input!(DefaultTitle, LocaleRule::new().required_default());
+per_locale_input!(EveryTitle, LocaleRule::new().required());
+per_locale_input!(ShortTitle, LocaleRule::new().max_length(5), label = "headline");
 
 #[laravel::input]
 #[validate(anyone)]
-struct EveryTitle {
+struct AllLanguages {
     #[validate(required, rules::required_locales())]
     title: Translations,
 }
 
 #[laravel::input]
 #[validate(anyone)]
-struct ShortTitle {
-    #[validate(required, rules::each_locale().max_length(5), label = "headline")]
+struct ShortLanguages {
+    #[validate(required, rules::max_length(5), label = "headline")]
     title: Translations,
 }
 
 #[laravel::input]
 #[validate(anyone)]
-struct KnownTitle {
+struct KnownLanguages {
     #[validate(required, rules::known_locales())]
+    title: Translations,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+struct Bailing {
+    #[validate(bail, required, rules::required_locales(), rules::known_locales())]
     title: Translations,
 }
 
@@ -54,21 +81,23 @@ struct StorePost {
     body: Option<Translations>,
 }
 
-async fn default_title(Valid(_input): Valid<DefaultTitle>) -> &'static str {
-    "ok"
+macro_rules! ok_handler {
+    ($($handler:ident: $input:ty),* $(,)?) => {$(
+        async fn $handler(Valid(_input): Valid<$input>) -> &'static str {
+            "ok"
+        }
+    )*};
 }
 
-async fn every_title(Valid(_input): Valid<EveryTitle>) -> &'static str {
-    "ok"
-}
-
-async fn short_title(Valid(_input): Valid<ShortTitle>) -> &'static str {
-    "ok"
-}
-
-async fn known_title(Valid(_input): Valid<KnownTitle>) -> &'static str {
-    "ok"
-}
+ok_handler!(
+    default_title: DefaultTitle,
+    every_title: EveryTitle,
+    short_title: ShortTitle,
+    all_languages: AllLanguages,
+    short_languages: ShortLanguages,
+    known_languages: KnownLanguages,
+    bailing: Bailing,
+);
 
 async fn store(Valid(form): Valid<StorePost>) -> laravel::Result<String> {
     let post = create!(Post { ..form }).await?;
@@ -96,7 +125,10 @@ fn create() -> Application {
                 route.post("/default", default_title);
                 route.post("/every", every_title);
                 route.post("/short", short_title);
-                route.post("/known", known_title);
+                route.post("/all", all_languages);
+                route.post("/short-all", short_languages);
+                route.post("/known", known_languages);
+                route.post("/bail", bailing);
                 route.post("/posts", store);
             });
         })
@@ -129,7 +161,7 @@ async fn default_locale_required(app: Application) {
     missing.assert_unprocessable();
     assert_eq!(
         errors(&missing),
-        json!({"title.et": ["The title field is required in Eesti."]})
+        json!({"title.et": ["The title field is required in Estonian."]})
     );
 
     let blank = post_json(
@@ -141,21 +173,22 @@ async fn default_locale_required(app: Application) {
     .await;
     assert_eq!(
         errors(&blank),
-        json!({"title.et": ["The title field is required in Eesti."]})
+        json!({"title.et": ["The title field is required in Estonian."]})
     );
 }
 
 #[laravel::test(app = create)]
 async fn all_locales_required_reports_missing_one_keyed_by_locale(app: Application) {
-    // Review Focus 3: `required_locales` with only `title[et]` fails under `title.en`.
+    // Review Focus 3: every locale required, a form with only `title[et]` (and a blank
+    // `title[en]`) fails under `title.en` with the translated label.
     let response = app
         .post("/every")
         .from("/posts/create")
         .header("accept-language", "et")
-        .form([("title[et]", "Tere")])
+        .form([("title[et]", "Tere"), ("title[en]", "")])
         .await;
     response.assert_redirect_back_with_errors(&["title.en"]);
-    response.assert_invalid_messages(&[("title.en", "Väli pealkiri on keeles english kohustuslik.")]);
+    response.assert_invalid_messages(&[("title.en", "Väli pealkiri on inglise keeles kohustuslik.")]);
 
     let json = post_json(&app, "/api/every", "en", json!({"title": {"et": "Tere"}})).await;
     assert_eq!(
@@ -188,6 +221,12 @@ async fn each_max_length_applies_per_language(app: Application) {
         json!({"title.en": ["The headline field in English must not be greater than 5 characters."]})
     );
 
+    let estonian = post_json(&app, "/api/short", "et", json!({"title": {"et": "Tere hommikust"}})).await;
+    assert_eq!(
+        errors(&estonian),
+        json!({"title.et": ["Väli pealkiri ei tohi eesti keeles olla pikem kui 5 tähemärki."]})
+    );
+
     post_json(
         &app,
         "/api/short",
@@ -199,12 +238,49 @@ async fn each_max_length_applies_per_language(app: Application) {
 }
 
 #[laravel::test(app = create)]
+async fn field_rules_report_one_error_naming_the_languages(app: Application) {
+    let both = post_json(&app, "/api/all", "en", json!({"title": {"fi": "Moi"}})).await;
+    assert_eq!(
+        errors(&both),
+        json!({"title": ["The title field is required in Estonian and English."]})
+    );
+
+    let estonian = post_json(&app, "/api/all", "et", json!({"title": {"fi": "Moi"}})).await;
+    assert_eq!(
+        errors(&estonian),
+        json!({"title": ["Väli pealkiri on kohustuslik eesti ja inglise keeles."]})
+    );
+
+    let long = post_json(
+        &app,
+        "/api/short-all",
+        "en",
+        json!({"title": {"et": "Tere hommikust", "en": "Hi"}}),
+    )
+    .await;
+    assert_eq!(
+        errors(&long),
+        json!({"title": ["The headline field must not be greater than 5 characters in Estonian."]})
+    );
+
+    post_json(&app, "/api/all", "en", json!({"title": {"et": "Tere", "en": "Hello"}}))
+        .await
+        .assert_ok();
+}
+
+#[laravel::test(app = create)]
 async fn known_locales_rejects_unknown(app: Application) {
     let response = post_json(&app, "/api/known", "en", json!({"title": {"et": "Tere", "fi": "Moi"}})).await;
     response.assert_unprocessable();
     assert_eq!(
         errors(&response),
         json!({"title": ["The title field has text in unsupported languages: fi."]})
+    );
+
+    let estonian = post_json(&app, "/api/known", "et", json!({"title": {"et": "Tere", "fi": "Moi"}})).await;
+    assert_eq!(
+        errors(&estonian),
+        json!({"title": ["Väli pealkiri sisaldab toetamata keeli: fi."]})
     );
 
     post_json(
@@ -218,24 +294,28 @@ async fn known_locales_rejects_unknown(app: Application) {
 }
 
 #[laravel::test(app = create)]
-async fn messages_in_estonian(app: Application) {
-    let every = post_json(&app, "/api/every", "et", json!({"title": {"en": "Hello"}})).await;
-    assert_eq!(
-        errors(&every),
-        json!({"title.et": ["Väli pealkiri on keeles eesti kohustuslik."]})
-    );
+async fn a_failed_request_leaves_nothing_for_the_next(app: Application) {
+    // Regression: errors from a bailed request once leaked into later, valid ones.
+    for _ in 0..20 {
+        let failed = post_json(&app, "/api/bail", "et", json!({"title": {"et": "Tere", "fi": "Moi"}})).await;
+        failed.assert_unprocessable();
+        assert_eq!(
+            errors(&failed),
+            json!({"title": ["Väli pealkiri on kohustuslik inglise keeles."]})
+        );
 
-    let short = post_json(&app, "/api/short", "et", json!({"title": {"et": "Tere hommikust"}})).await;
-    assert_eq!(
-        errors(&short),
-        json!({"title.et": ["Väli pealkiri keeles eesti ei tohi olla pikem kui 5 tähemärki."]})
-    );
-
-    let known = post_json(&app, "/api/known", "et", json!({"title": {"et": "Tere", "fi": "Moi"}})).await;
-    assert_eq!(
-        errors(&known),
-        json!({"title": ["Väli pealkiri sisaldab toetamata keeli: fi."]})
-    );
+        post_json(&app, "/api/bail", "en", json!({"title": {"et": "Tere", "en": "Hello"}}))
+            .await
+            .assert_ok();
+        post_json(
+            &app,
+            "/api/every",
+            "en",
+            json!({"title": {"et": "Tere", "en": "Hello"}}),
+        )
+        .await
+        .assert_ok();
+    }
 }
 
 #[laravel::test(app = create)]

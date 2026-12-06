@@ -1,5 +1,21 @@
 {
     "required_locale": "The :attribute field is required in :language.",
     "max_length": "The :attribute field in :language must not be greater than :max characters.",
-    "unknown_locales": "The :attribute field has text in unsupported languages: :locales."
+    "required_locales": "The :attribute field is required in :languages.",
+    "max_length_locales": "The :attribute field must not be greater than :max characters in :languages.",
+    "unknown_locales": "The :attribute field has text in unsupported languages: :locales.",
+    "and": "and",
+    "languages": {
+        "de": "German",
+        "en": "English",
+        "es": "Spanish",
+        "et": "Estonian",
+        "fi": "Finnish",
+        "fr": "French",
+        "lt": "Lithuanian",
+        "lv": "Latvian",
+        "ru": "Russian",
+        "sv": "Swedish",
+        "uk": "Ukrainian"
+    }
 }

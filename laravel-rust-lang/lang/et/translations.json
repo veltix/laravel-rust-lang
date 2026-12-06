@@ -1,5 +1,21 @@
 {
-    "required_locale": "Väli :attribute on keeles :language kohustuslik.",
-    "max_length": "Väli :attribute keeles :language ei tohi olla pikem kui :max tähemärki.",
-    "unknown_locales": "Väli :attribute sisaldab toetamata keeli: :locales."
+    "required_locale": "Väli :attribute on :language keeles kohustuslik.",
+    "max_length": "Väli :attribute ei tohi :language keeles olla pikem kui :max tähemärki.",
+    "required_locales": "Väli :attribute on kohustuslik :languages keeles.",
+    "max_length_locales": "Väli :attribute ei tohi :languages keeles olla pikem kui :max tähemärki.",
+    "unknown_locales": "Väli :attribute sisaldab toetamata keeli: :locales.",
+    "and": "ja",
+    "languages": {
+        "de": "saksa",
+        "en": "inglise",
+        "es": "hispaania",
+        "et": "eesti",
+        "fi": "soome",
+        "fr": "prantsuse",
+        "lt": "leedu",
+        "lv": "läti",
+        "ru": "vene",
+        "sv": "rootsi",
+        "uk": "ukraina"
+    }
 }
