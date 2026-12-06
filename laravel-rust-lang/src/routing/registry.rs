@@ -460,7 +460,8 @@ pub(crate) fn alternates_for_pattern(
                     })
                     .collect();
                 let url = match &localized {
-                    Some(localized) => build(index, &[], localized),
+                    // The builder may come from another application's registration.
+                    Some(localized) => build(index, &[], localized).map(|url| on_locale_domain(url, &locale)),
                     None => Err(laravel::abort_with(
                         500,
                         format!("laravel-rust-lang: the page's record has no slug in `{locale}`"),

@@ -181,6 +181,7 @@ async fn boot_fails_for_invalid_hosts() {
         "et=,en=example.com",
         "et",
         "et=a b,en=example.com",
+        "=x,et=a.test,en=b.test",
     ] {
         assert!(boot_error(bad).await.contains("LANG_DOMAINS"), "{bad}");
     }
@@ -234,4 +235,27 @@ async fn a_trailing_comma_in_domains_is_ignored() {
     assert!(config.domain_mode());
     assert_eq!(config.domains().len(), 2);
     assert_eq!(config.domain_of("et"), Some("a.test"));
+}
+
+#[laravel::test]
+async fn boot_fails_for_a_duplicate_locale_in_domains() {
+    assert!(
+        boot_error("et=a.test,et=b.test,en=c.test")
+            .await
+            .contains("lists `et` more than once"),
+    );
+}
+
+#[laravel::test]
+async fn boot_fails_for_an_entry_with_two_equals_signs() {
+    assert!(boot_error("et=a=b,en=b.test").await.contains("LANG_DOMAINS"));
+}
+
+#[laravel::test]
+async fn boot_names_the_unknown_locale_of_a_domain() {
+    assert!(
+        boot_error("et=a.test,en=b.test,ru=c.test")
+            .await
+            .contains("`ru`, which is not in LANG_LOCALES")
+    );
 }

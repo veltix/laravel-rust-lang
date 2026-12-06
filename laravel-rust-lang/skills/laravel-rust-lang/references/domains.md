@@ -12,7 +12,7 @@ No route changes: `route.localized(..)` serves each route on every domain, trans
 ## Rules
 
 - `LANG_DOMAINS` is comma-separated `locale=host` pairs (`host` or `host:port`). Empty or unset means path-prefix mode. Boot fails for a locale without a host, a host for an unknown locale, a repeated locale or host, an invalid host (scheme, path, `@`), or hosts differing only by port. No IPv6; write IDNs in punycode.
-- The domain's locale is authoritative. Session, `PreferredLocale` and `Accept-Language` only apply on hosts that aren't locale domains. Visiting a domain never writes the session.
+- The domain's locale is authoritative. Session, `PreferredLocale` and `Accept-Language` only apply on hosts that aren't locale domains. Visiting a domain never writes the session. API routes follow the domain too, else `Accept-Language`.
 - `LANG_PREFIX_DEFAULT_LOCALE` and `LANG_DETECT_ON_ROOT` are ignored in domain mode.
 - On a host that isn't a locale domain, a `GET`/`HEAD` to a canonical URL redirects (`302`, `noindex`, query kept) to the negotiated locale's domain; other methods are served in that locale.
 - `route!`, `redirect!`, template `route()`, `alternates`, `hreflang` and the Inertia `lang` prop give absolute URLs with the request's scheme on the target domain. The port is the one configured for that host in `LANG_DOMAINS`; the request's port is never carried to another domain.

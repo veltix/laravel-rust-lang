@@ -17,11 +17,11 @@ pub trait PreferredLocale: Send + Sync {
 }
 
 /// Picks the locale of the localized route's URL, else of a locale's domain in `LANG_DOMAINS`,
-/// else from the session, then [`PreferredLocale`], then `Accept-Language`, then the default. A URL that several locales
-/// could share, such as an unprefixed default locale's `/`, gives way to the session. It only
-/// reads the session: the `laravel_rust_lang.locale` key is written by an explicit choice (a
-/// language switcher), never by negotiation, so a later change to the user's preference or
-/// browser language takes effect on the next request.
+/// else from the session, then [`PreferredLocale`], then `Accept-Language`, then the default.
+/// A URL that several locales could share, such as an unprefixed default locale's `/`, gives way
+/// to the session. It only reads the session: the `laravel_rust_lang.locale` key is written by
+/// an explicit choice (a language switcher), never by negotiation, so a later change to the
+/// user's preference or browser language takes effect on the next request.
 #[middleware]
 pub async fn resolve_locale(request: Request, next: Next) -> Response {
     let Some(config) = with_config(Clone::clone) else {
@@ -36,15 +36,18 @@ pub async fn resolve_locale(request: Request, next: Next) -> Response {
     next.run(request).await
 }
 
-/// Picks the locale of an API request from `Accept-Language`, else the default. API routes have
-/// no session, so a remembered choice doesn't apply.
+/// Picks the locale of an API request from a locale's domain in `LANG_DOMAINS`, else from
+/// `Accept-Language`, else the default. API routes have no session, so a remembered choice
+/// doesn't apply.
 #[middleware]
 pub async fn resolve_api_locale(request: Request, next: Next) -> Response {
     let locale = with_config(|config| {
-        request
-            .header("accept-language")
-            .and_then(|header| negotiate(header, &config.locales))
-            .unwrap_or_else(|| config.default_locale.clone())
+        domain_locale(&request, config).unwrap_or_else(|| {
+            request
+                .header("accept-language")
+                .and_then(|header| negotiate(header, &config.locales))
+                .unwrap_or_else(|| config.default_locale.clone())
+        })
     });
     if let Some(locale) = locale {
         let _ = set_locale(&locale);

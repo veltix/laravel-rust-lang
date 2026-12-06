@@ -217,7 +217,7 @@ fn register<H, T, R>(
         dispatch_locale_index!(index, N => {
             router
                 .on(methods, localized, Variant::<H, N>(handler.clone()))
-                .middleware(UseLocale(locale.clone()))
+                .middleware(UseLocale::remembering(locale.clone()))
                 .middleware(middleware.clone());
         }, _ => {});
     }
@@ -296,7 +296,7 @@ fn register_on_domains<H, T, R>(
             dispatch_locale_index!(index, N => {
                 group
                     .on(methods, &route.uri, Variant::<H, N>(handler.clone()))
-                    .middleware(UseLocale(route.locale.clone()))
+                    .middleware(UseLocale::following_domain(route.locale.clone()))
                     .middleware(middleware.clone());
             }, _ => {});
         });
@@ -355,16 +355,34 @@ fn translate(segment: &str, locale: &str, fallback: &str) -> String {
         .unwrap_or_else(|| segment.to_owned())
 }
 
-/// Sets the locale of a locale's URL and remembers it, as an explicit choice.
+/// Sets the locale of a locale's URL. A path-prefix URL is an explicit choice, so it's remembered;
+/// a locale's domain is not, as subdomains may share the session cookie.
 #[derive(Clone)]
-struct UseLocale(String);
+struct UseLocale {
+    locale: String,
+    remember: bool,
+}
+
+impl UseLocale {
+    fn remembering(locale: String) -> Self {
+        Self { locale, remember: true }
+    }
+
+    fn following_domain(locale: String) -> Self {
+        Self {
+            locale,
+            remember: false,
+        }
+    }
+}
 
 impl Middleware for UseLocale {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
-        if crate::set_locale(&self.0).is_ok()
+        if crate::set_locale(&self.locale).is_ok()
+            && self.remember
             && let Ok(session) = request.session()
         {
-            session.put(SESSION_KEY, &self.0);
+            session.put(SESSION_KEY, &self.locale);
         }
         Ok(next.run(request).await)
     }

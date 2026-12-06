@@ -20,6 +20,10 @@ pub async fn plain() -> String {
     format!("plain {}", laravel_rust_lang::locale())
 }
 
+pub async fn api_locale() -> String {
+    laravel_rust_lang::locale()
+}
+
 pub async fn home() -> String {
     format!("home {}", laravel_rust_lang::locale())
 }
@@ -36,6 +40,9 @@ fn app() -> Application {
                     route.get("/", home);
                 });
                 route.get("/plain", plain);
+            });
+            routing.api(|route| {
+                route.get("/locale", api_locale);
             });
         })
         .create()
@@ -264,4 +271,36 @@ async fn localized_inside_prefix_fails_boot_in_domain_mode() {
     );
     assert!(error.contains("et.test/tooted"), "{error}");
     assert!(error.contains("prefixed_handler"), "{error}");
+}
+
+#[laravel::test(app = app)]
+async fn a_domain_visit_doesnt_write_the_session(app: Application) {
+    app.get("/tooted/5")
+        .header("host", "et.test")
+        .await
+        .assert_ok()
+        .assert_see("et 5")
+        .assert_session_missing("laravel_rust_lang.locale");
+}
+
+#[laravel::test(app = app)]
+async fn api_locale_is_the_domains(app: Application) {
+    app.get("/api/locale")
+        .header("host", "et.test")
+        .header("accept-language", "en")
+        .await
+        .assert_ok()
+        .assert_see("et");
+    app.get("/api/locale")
+        .header("host", "en.test")
+        .header("accept-language", "et")
+        .await
+        .assert_ok()
+        .assert_see("en");
+    app.get("/api/locale")
+        .header("host", "other.test")
+        .header("accept-language", "en")
+        .await
+        .assert_ok()
+        .assert_see("en");
 }
