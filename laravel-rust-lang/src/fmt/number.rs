@@ -107,14 +107,14 @@ enum Fraction {
     Exactly(u8),
 }
 
-enum Value {
+pub(super) enum Value {
     Finite(Decimal),
     NotANumber,
     Infinite(Sign),
 }
 
 impl Value {
-    fn of(number: impl Number) -> Self {
+    pub(super) fn of(number: impl Number) -> Self {
         // Rust prints every integer and float in full, without an exponent.
         match number.to_string().as_str() {
             "NaN" => Self::NotANumber,

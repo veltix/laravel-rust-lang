@@ -10,6 +10,7 @@
 //! Dates use the Gregorian calendar in every locale. Timestamps show in `LANG_TIMEZONE`, and
 //! [`for_humans`] measures from [`laravel::now()`], so tests can move the clock.
 
+mod currency;
 mod date;
 mod number;
 mod relative;
@@ -23,6 +24,7 @@ use std::thread::LocalKey;
 use icu_locale::subtags::Variants;
 use icu_locale::{LanguageIdentifier, Locale, LocaleExpander, TransformResult};
 
+pub use currency::{currency, currency_in};
 pub use date::{Instant, Style, date, date_in, datetime, datetime_in, time, time_in};
 pub use number::{
     Number, file_size, file_size_in, number, number_in, number_with, number_with_in, percent, percent_in,
