@@ -53,6 +53,6 @@ export const fromSeconds = formatDate(1_796_596_200); // '7. dets 2026'
 ## Pitfalls
 
 - A number passed as a date is Unix **seconds**. `formatDate(Date.now())` is the year 58000; pass a `Date` or `Date.now() / 1000`.
-- Browsers and ICU4X differ in two places: `en` AM/PM uses U+202F in Rust (older browsers a plain space), and the `et` long date is `6 detsember 2026` in Rust but `6. detsember 2026` in browsers. Render the string on the server and send it when it must match exactly (this also avoids hydration mismatches, notably for relative times).
-- The JS formatters need `Intl.NumberFormat` v3: Chrome 106+, Safari 15.4+, Node 20+. Fraction digits are capped at 100, zoned strings without an offset are not formatted (returned as is), and extended years are unsupported. A value they can't read comes back as written, never as an error.
+- Browsers and ICU4X differ in two places: `en` AM/PM uses U+202F in Rust (current Chrome and Node a plain U+0020 space), and the `et` long date is `6 detsember 2026` in Rust but `6. detsember 2026` in browsers. Render the string on the server and send it when it must match exactly (this also avoids hydration mismatches, notably for relative times).
+- The JS formatters need `Intl.NumberFormat` v3: Chrome 106+, Safari 15.4+, Firefox 116+, Node 20+. Fraction digits are capped at 100, zoned strings without an offset are not formatted (returned as is), and extended years are unsupported. A value they can't read comes back as written, never as an error.
 - Numbering systems (`-u-nu-`) aren't supported in Rust; `fmt` uses `icu_experimental =0.7.0`, which may conflict with an application that depends on another version. `default-features = false` drops `fmt` (about 0.94 MiB of binary).

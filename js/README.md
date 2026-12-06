@@ -199,8 +199,8 @@ export const fromSeconds = formatDate(1_796_596_200); // '7. dets 2026'
 - **Values.** A date is a `Date`, **Unix seconds** (a number, as the Rust side serializes), or the text Jiff writes: a timestamp, a zoned value, a civil date and time or a civil date. Do not pass `Date.now()`, which is milliseconds. A number is a `number`, a `bigint` or numeric text.
 - **Zones.** `lang.timezone` (the crate's `LANG_TIMEZONE`) is the zone timestamps, and zoned values in `UTC`, show in; other zoned values keep their zone and civil values show as written. A zoned string without a UTC offset isn't formatted (it would otherwise read in the browser's zone) and comes back as written. Years outside four digits (extended years) aren't supported.
 - **Soft failure.** A value that can't be read comes back as written (`null` and `undefined` as an empty string); nothing throws. An unknown locale or time zone falls back to `fallback_locale`, then the browser's, and to UTC.
-- **Browsers.** Needs `Intl.NumberFormat` v3: Chrome 106+, Safari 15.4+, Node 20+.
-- **Same as Rust, nearly.** The parity tests run 157 shared cases through both sides. Two differences are known: `en` times put U+202F before AM/PM in Rust, where older browsers use a plain space, and the Estonian long date is `6. detsember 2026` in browsers but `6 detsember 2026` from ICU4X. When a string must match the server's exactly, render it on the server and send it as a prop.
+- **Browsers.** Needs `Intl.NumberFormat` v3: Chrome 106+, Safari 15.4+, Firefox 116+, Node 20+.
+- **Same as Rust, nearly.** The parity tests run 169 shared cases through both sides. Two differences are known: `en` times put U+202F before AM/PM in Rust, where current Chrome and Node use a plain space (U+0020), and the Estonian long date is `6. detsember 2026` in browsers but `6 detsember 2026` from ICU4X. When a string must match the server's exactly, render it on the server and send it as a prop.
 
 ## Language switchers
 

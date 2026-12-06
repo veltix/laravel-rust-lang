@@ -26,7 +26,7 @@ All notable changes to `laravel-rust-lang`, `laravel-rust-lang-macros` and the `
 ### npm package (`laravel-rust-lang`)
 
 - `translated(value, lang)` and `translated(value)` on every adapter's translator (`useLang()`).
-- Formatters on every translator and as standalone exports: `formatDate`, `formatTime`, `formatDateTime`, `formatRelative`, `formatNumber`, `formatPercent`, `formatFileSize` and `formatCurrency`, on `Intl` and `lang.timezone`. Dates given as numbers are Unix seconds. Needs `Intl.NumberFormat` v3 (Chrome 106+, Safari 15.4+, Node 20+).
+- Formatters on every translator and as standalone exports: `formatDate`, `formatTime`, `formatDateTime`, `formatRelative`, `formatNumber`, `formatPercent`, `formatFileSize` and `formatCurrency`, on `Intl` and `lang.timezone`. Dates given as numbers are Unix seconds. Needs `Intl.NumberFormat` v3 (Chrome 106+, Safari 15.4+, Firefox 116+, Node 20+).
 
 ## 0.1.0 (Unreleased)
 

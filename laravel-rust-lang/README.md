@@ -792,7 +792,7 @@ What to expect:
 - **Currency.** The code is ISO 4217, in either case (`"eur"` is `"EUR"`), and the currency's minor units apply: `JPY` has none (`¥1,235`), `BHD` has three (`BHD 1.000`). A well-formed code CLDR has no data for (`"XYZ"`) shows as itself in the symbol's place (`XYZ 1,234.50`). Any other code (`"euro"`, `""`) follows the number, after a no-break space: `1,234.50 euro`. An amount that rounds to zero has no sign (`€0.00`, not `-€0.00`); negative amounts use the locale's pattern (`-€1,234.50`).
 - **Unknown locales.** A locale ICU has no data for, or that isn't a language tag, formats with `LANG_FALLBACK_LOCALE`, else ICU's root locale. Only the language, script and region count: `-u-nu-thai` and other extensions are ignored, so other numbering systems aren't supported.
 - **Calendars.** Gregorian in every locale.
-- **Caches.** ICU formatters are built once per thread and language; each cache holds at most 256 entries and starts over beyond that, so tags taken from requests can't grow it without bound.
+- **Caches.** ICU formatters are built once per thread and language; the memo of requested tags holds at most 64 entries and each formatter cache at most 256, and each starts over beyond that, so tags taken from requests can't grow them without bound.
 
 ### In MiniJinja templates
 
@@ -830,9 +830,9 @@ See the [npm package's README](https://github.com/veltix/laravel-rust-lang/tree/
 
 ### Rust and browser output
 
-Rust output comes from ICU4X's compiled CLDR data and the browser's from its own CLDR, so a string rendered on the server can differ slightly from one rendered in the browser. The package's parity tests run 157 shared cases through both and pin the differences. Two are known, and normalized in the tests only:
+Rust output comes from ICU4X's compiled CLDR data and the browser's from its own CLDR, so a string rendered on the server can differ slightly from one rendered in the browser. The package's parity tests run 169 shared cases through both and pin the differences. Two are known, and normalized in the tests only:
 
-- **`en` AM/PM.** CLDR 42+ puts a narrow no-break space (U+202F) before `AM`/`PM` (`2:05 PM`), where older browsers and Node builds with older ICU emit a plain space.
+- **`en` AM/PM.** CLDR 42+ puts a narrow no-break space (U+202F) before `AM`/`PM` (`2:05 PM`), where current Chrome and Node emit a plain space (U+0020).
 - **`et` long dates.** CLDR's long pattern is `d. MMMM y` and browsers write `6. detsember 2026`; ICU4X 2.4 derives the long year-month-day field set from skeleton data and writes `6 detsember 2026`, without the dot. No stable ICU4X option changes it.
 
 When a page must match exactly, render the string once on the server and send it as a prop (or in HTML) instead of formatting it again in the browser; that also avoids hydration mismatches, which relative times ("in 2 hours") invite since the server's and the browser's clocks differ.

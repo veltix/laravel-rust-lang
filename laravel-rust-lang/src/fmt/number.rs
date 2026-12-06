@@ -1,5 +1,3 @@
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::fmt::Display;
 use std::rc::Rc;
 
@@ -132,29 +130,13 @@ struct Formatters {
     percent: Option<PercentFormatter<DecimalFormatter>>,
 }
 
-/// How many languages each thread keeps formatters for before starting over.
-const FORMATTERS_LIMIT: usize = 256;
-
 thread_local! {
-    // ICU4X formatters hold `Rc` data and are neither `Send` nor `Sync`, so the cache is per
-    // thread. It is keyed by language, script and region; any well-formed script or region is
-    // accepted, so the cache starts over at `FORMATTERS_LIMIT` entries.
-    static FORMATTERS: RefCell<HashMap<LanguageIdentifier, Rc<Formatters>>> = RefCell::default();
+    static FORMATTERS: super::Formatters<LanguageIdentifier, Formatters> = Default::default();
 }
 
 impl Formatters {
     fn of(language: LanguageIdentifier) -> Rc<Self> {
-        if let Some(cached) = FORMATTERS.with_borrow(|cache| cache.get(&language).cloned()) {
-            return cached;
-        }
-        let formatters = Rc::new(Self::new(&Locale::from(language.clone())));
-        FORMATTERS.with_borrow_mut(|cache| {
-            if cache.len() >= FORMATTERS_LIMIT {
-                cache.clear();
-            }
-            cache.insert(language, Rc::clone(&formatters));
-        });
-        formatters
+        super::cached(&FORMATTERS, language.clone(), || Self::new(&Locale::from(language)))
     }
 
     fn new(locale: &Locale) -> Self {
@@ -332,7 +314,7 @@ mod tests {
         for i in 0..500 {
             assert_eq!(number_in(&format!("en-u-va-x{i:04}"), 12345.5), "12,345.5");
         }
-        assert_eq!(FORMATTERS.with_borrow(HashMap::len), 1);
+        assert_eq!(FORMATTERS.with_borrow(std::collections::HashMap::len), 1);
 
         let letters = || b'A'..=b'Z';
         let regions = letters().flat_map(|a| letters().map(move |b| format!("en-{}{}", a as char, b as char)));
@@ -340,7 +322,10 @@ mod tests {
         for tag in regions.chain(scripts) {
             // Regions have their own data (`en-AT` is "12.345,5"), so only the size is checked.
             assert!(!number_in(&tag, 12345.5).is_empty(), "{tag}");
-            assert!(FORMATTERS.with_borrow(HashMap::len) <= FORMATTERS_LIMIT, "{tag}");
+            assert!(
+                FORMATTERS.with_borrow(std::collections::HashMap::len) <= super::super::FORMATTERS_LIMIT,
+                "{tag}"
+            );
             assert!(super::super::known_tags() <= super::super::KNOWN_TAGS_LIMIT, "{tag}");
         }
     }
