@@ -35,7 +35,7 @@ pub use names::native_name;
 pub use provider::LangServiceProvider;
 #[cfg(feature = "database")]
 pub use slug::Sluggable;
-pub use switcher::{Alternate, alternates, hreflang, switch_locale};
+pub use switcher::{Alternate, alternates, hreflang, publish_alternates, switch_locale};
 #[cfg(feature = "database")]
 pub use translations::TranslatedColumn;
 pub use translations::{Translations, rules};

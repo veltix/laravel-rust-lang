@@ -32,6 +32,14 @@ use crate::{TranslatedColumn, Translations};
 /// the query string. Other methods than `GET` and `HEAD` are served without a redirect. A slug
 /// that no record has responds with a `404`. On the canonical URL, the slug is looked up in the
 /// visitor's language first.
+///
+/// Once it found the record, the page's `hreflang` links, `og:locale` and language switcher
+/// ([`alternates`](crate::alternates), the template `alternates()` and the Inertia `lang` prop)
+/// use each language's own slug. A language the record has no slug in has no `hreflang` link
+/// (nor `x-default`, for the default language), and its switcher entry goes through
+/// `/locale/{locale}`. The [`hreflang`](crate::hreflang) middleware leaves these links to
+/// `Localized` on any route with a field placeholder such as `{post:slug}`; a handler of such a
+/// route that doesn't take `Localized` calls [`publish_alternates`](crate::publish_alternates).
 #[derive(Debug, Clone)]
 pub struct Localized<M>(M);
 

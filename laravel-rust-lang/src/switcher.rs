@@ -196,6 +196,24 @@ fn has_field_placeholder(pattern: &str) -> bool {
         .any(|placeholder| placeholder.split('}').next().is_some_and(|inner| inner.contains(':')))
 }
 
+/// Adds the page's `hreflang` links and `og:locale` to the head and publishes its switcher URLs,
+/// on a localized route whose URI has a field placeholder, such as `{post:id}`, but whose handler
+/// doesn't take [`Localized`](crate::slug::Localized). The [`hreflang`](crate::hreflang)
+/// middleware leaves those routes alone, since such a placeholder may hold a slug that differs
+/// per language; without this call they have no `hreflang` links. The URLs keep the route's
+/// parameters as they are in the URL. Does nothing outside localized routes.
+///
+/// ```ignore
+/// // GET /tooted/{product:id}, /en/products/{product:id}
+/// pub async fn show(product: Product, request: Request) -> impl IntoResponse {
+///     laravel_rust_lang::publish_alternates(&request);
+///     view("products.show", product)
+/// }
+/// ```
+pub fn publish_alternates(request: &Request) {
+    publish(request, true);
+}
+
 /// Puts the page's `hreflang` links in the head, when `with_head`, and keeps its switcher URLs
 /// for templates.
 fn publish(request: &Request, with_head: bool) {

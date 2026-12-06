@@ -64,6 +64,17 @@ impl inertia::Middleware for Inertia {
     }
 }
 
+pub async fn by_id(post: Post, request: Request) -> impl IntoResponse {
+    let _ = post;
+    laravel_rust_lang::publish_alternates(&request);
+    laravel::view::view("fixtures::hreflang", ())
+}
+
+pub async fn by_id_without_alternates(post: Post) -> impl IntoResponse {
+    let _ = post;
+    laravel::view::view("fixtures::hreflang", ())
+}
+
 fn app() -> Application {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
@@ -90,6 +101,8 @@ fn app() -> Application {
             routing.web(|route| {
                 route.localized(|route| {
                     route.get("/blog/{post:slug}/page", inertia_show);
+                    route.get("/blog/by-id/{post:id}", by_id);
+                    route.get("/blog/plain/{post:id}", by_id_without_alternates);
                     route.get("/blog/{post:slug}", posts::show);
                     route.get("/blog/{post:slug}/alternates", switcher);
                 });
@@ -340,5 +353,41 @@ async fn concurrent_requests_build_their_own_locales_urls(app: Application) -> l
     );
     assert_eq!(lines(&et.text())[0], format!("{ORIGIN}/blogi/talv-tallinnas"));
     assert_eq!(lines(&en.text())[0], format!("{ORIGIN}/en/blog/winter-in-tallinn"));
+    Ok(())
+}
+
+#[laravel::test(app = app)]
+async fn publish_alternates_adds_hreflang_on_a_field_route_without_localized(app: Application) -> laravel::Result<()> {
+    let post = winter().await?;
+
+    app.get(format!("/en/blog/by-id/{}?page=2", post.id))
+        .await
+        .assert_ok()
+        .assert_see_html(&format!(
+            r#"<link rel="alternate" href="{ORIGIN}/blogi/by-id/{}?page=2" hreflang="et">"#,
+            post.id
+        ))
+        .assert_see_html(&format!(
+            r#"<link rel="alternate" href="{ORIGIN}/en/blog/by-id/{}?page=2" hreflang="en">"#,
+            post.id
+        ))
+        .assert_see_html(&format!(
+            r#"<link rel="alternate" href="{ORIGIN}/blogi/by-id/{}?page=2" hreflang="x-default">"#,
+            post.id
+        ))
+        .assert_see_html(r#"<meta property="og:locale" content="en">"#)
+        .assert_see(&format!("[et|Eesti|{ORIGIN}/blogi/by-id/{}?page=2|false]", post.id));
+    Ok(())
+}
+
+#[laravel::test(app = app)]
+async fn field_route_without_localized_or_publish_alternates_has_no_hreflang(app: Application) -> laravel::Result<()> {
+    let post = winter().await?;
+
+    app.get(format!("/en/blog/plain/{}", post.id))
+        .await
+        .assert_ok()
+        .assert_dont_see_html("hreflang")
+        .assert_dont_see_html("og:locale");
     Ok(())
 }
