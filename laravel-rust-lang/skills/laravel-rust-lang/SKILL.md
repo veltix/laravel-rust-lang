@@ -15,6 +15,7 @@ Language switcher components, ready to copy:
 - MiniJinja templates: [references/minijinja.md](references/minijinja.md)
 - Translatable model fields (`Translations`): [references/translatable-fields.md](references/translatable-fields.md)
 - Per-language slugs (`#[sluggable]`, `Localized<M>`): [references/slugs.md](references/slugs.md)
+- Domains per language (`LANG_DOMAINS`): [references/domains.md](references/domains.md)
 
 ## Install
 

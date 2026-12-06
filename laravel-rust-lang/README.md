@@ -26,6 +26,7 @@ The crate also ships an agent skill in `skills/laravel-rust-lang/`: `SKILL.md` a
 - [Validation messages](#validation-messages)
 - [Translatable fields](#translatable-fields)
 - [Slugs](#slugs)
+- [Domains per language](#domains-per-language)
 - [Authorization messages](#authorization-messages)
 - [Commands](#commands)
 - [Limits and caveats](#limits-and-caveats)
@@ -82,6 +83,7 @@ The provider:
 | `LANG_FALLBACK_LOCALE` | `en` | Where a key missing in the current locale is looked up. |
 | `LANG_PREFIX_DEFAULT_LOCALE` | `false` | `true` gives the default locale a prefix too (`/et/tooted`). |
 | `LANG_DETECT_ON_ROOT` | `true` | A first visit to `/` with a different browser language redirects to that language's home page. |
+| `LANG_DOMAINS` | (empty) | `locale=host` pairs, comma separated, serving each language from its own domain (`et=example.ee,en=example.com`). Empty keeps path prefixes. See [Domains per language](#domains-per-language). |
 | `LANG_FRONTEND_FILES` | (empty) | App files sent to the frontend, comma separated: a file name such as `messages`, `json` for the flat `{locale}.json`, `ns::file` for a package's file. Empty sends every app file. `routes` and `validation` are never sent. |
 
 Out of the box the application is English only. The examples below use an Estonian site that also has English pages:
@@ -656,6 +658,71 @@ CREATE UNIQUE INDEX posts_slug_et_unique ON posts (json_extract(slug, '$.et'));
 
 A missing language is `NULL`, which unique indexes allow many times. The playground's migration backfills slugs for existing rows with `slugify` before creating the indexes.
 
+## Domains per language
+
+Serve each language from its own domain (`example.ee` in Estonian, `example.com` in English) instead of `/en` prefixes. Map every locale to a host:
+
+```dotenv
+LANG_DEFAULT_LOCALE=et
+LANG_LOCALES=et,en
+LANG_DOMAINS=et=example.ee,en=example.com
+```
+
+Nothing changes in the routes: the same `route.localized(..)` block serves `/tooted/5` on `example.ee` and `/products/5` on `example.com`. Segments are still translated with `routes.json`, but no URL has a `/{locale}` prefix. Leave `LANG_DOMAINS` empty (or unset) to keep path prefixes; an empty value or a trailing comma adds no entry.
+
+The application fails to boot when an entry isn't `locale=host`, names a locale that isn't in `LANG_LOCALES`, repeats a locale or a host, gives a host that is not a bare host or `host:port` (no scheme, path or `@`), leaves a locale in `LANG_LOCALES` without a host, or lists two hosts that differ only by their port (`example.com:8000` and `example.com:9000`): the router tells domains apart by host alone. Hosts are compared case-insensitively, and a port is only needed for a non-standard one such as `example.test:8080`; `:80` and `:443` are dropped. IPv6 literals and non-ASCII hosts are not supported; write an internationalized domain in punycode (`xn--..`).
+
+### Behavior
+
+- The domain's locale is authoritative. On `example.ee` every request is Estonian, whatever the session, a `PreferredLocale` hook or `Accept-Language` say, and visiting it never writes the session. Those three only apply on a host that is not one of the locale domains.
+- `LANG_PREFIX_DEFAULT_LOCALE` and `LANG_DETECT_ON_ROOT` are ignored: the default locale has no prefix to add, and `/` on a domain is that domain's home page.
+- An untranslated route such as `/` or `/contact` exists on both domains and each serves it in its own language.
+- A host that isn't a locale domain (the `APP_URL` host when it isn't one, an IP address, a preview URL) doesn't match the locale routes. A `GET` or `HEAD` to a canonical URL there redirects (`302`, `X-Robots-Tag: noindex`, query kept) to the same page on the negotiated locale's domain; other methods are served in the negotiated locale.
+- A `Host` header with another case or the default port (`Example.EE`, `example.ee:443`) still reaches the right locale.
+
+### Links across domains
+
+`route!`, `redirect!` and the template `route()` build absolute URLs on the locale's domain: `route!(products::show, 5, locale = "en")` on `example.ee` is `https://example.com/products/5`, and without `locale = ..` the current locale's URL is `https://example.ee/tooted/5`. The scheme is the current request's. The port is the one configured for the target host in `LANG_DOMAINS`, if any; the request's own port is never carried to another domain. Outside a request, URLs use `APP_URL`'s scheme.
+
+The switcher list (`alternates`), `hreflang` and the Inertia `lang` prop use the same absolute URLs, so `hreflang` points search engines at the other domain's page, with slugs per language as in [Slugs](#slugs). A slug from another language redirects (`301`) to the right slug on the same domain.
+
+`GET /locale/{locale}` redirects to the target locale's domain, to the page named by the `Referer`, translated when it is a localized route and with its query string kept: `https://example.ee/tooted?page=2` becomes `https://example.com/products?page=2`. The `Referer` is followed when its origin is the current request's, or when it is a locale domain on the same scheme (any port, no `user@`). Anything else goes to the target domain's `/`. The choice is written to the session of the host that handled the request.
+
+### Sessions and caches
+
+Cookies belong to one host, so each domain has its own session, login and CSRF token: a visitor signed in on `example.ee` is not signed in on `example.com`. Share a session across domains only deliberately (single sign-on, a cross-domain token); the package does nothing for it. As in path mode, a cache or CDN in front of the application must vary on the `Host` header (most do by default).
+
+### Trusted hosts in production
+
+In `local` and `testing` the framework doesn't check hosts. In production it answers only the host in `APP_URL` and its subdomains and rejects other hosts with `400`. `trust_hosts` **replaces** that default, so list `APP_URL`'s host and every locale domain:
+
+```rust
+use laravel::foundation::ApplicationBuilder;
+
+pub fn trust_locale_domains(application: ApplicationBuilder) -> ApplicationBuilder {
+    application.with_middleware(|middleware, _| {
+        // The list replaces the default (APP_URL's host), so it names that host too.
+        middleware.trust_hosts(["example.com", "example.ee"]);
+    })
+}
+```
+
+If you also run behind a proxy that terminates TLS, trust it with `trust_proxies` so the request's scheme is `https` and generated cross-domain URLs are too.
+
+### Local setup with Herd
+
+Link a second site name to the same application and map both hosts in `.env`:
+
+```sh
+herd link myapp-en && herd secure myapp-en
+```
+
+```dotenv
+LANG_DOMAINS=et=myapp.test,en=myapp-en.test
+```
+
+`https://myapp.test` is then Estonian and `https://myapp-en.test` English.
+
 ## Authorization messages
 
 A `403` whose body contains the framework's "This action is unauthorized." (JSON, an error page or an Inertia error page) gets the current locale's translation instead. It is looked up, first match wins, in:
@@ -711,6 +778,7 @@ All three commands take `--path <application root>` (default `.`).
 - **No `prefix` groups around `localized`.** Call `localized` on a route file's top-level router. A `prefix` group's segments wouldn't be translated or prefixed with the locale, so the application refuses to boot when a localized route is served at another URI than the one it registered.
 - **One handler per localized route.** URLs are looked up by handler, so a handler used by two localized routes would be ambiguous; that fails at boot. Give each route its own handler function. (A `GET` and a `POST` on the same URI already have different handlers.)
 - **`/locale/{locale}` is reserved** for the switch endpoint.
+- **Domains per language** has no IPv6 or non-ASCII hosts (use punycode), no two hosts differing only by port, and no per-domain `prefix_default_locale` or `detect_on_root`.
 - **Caches must vary on the session cookie.** Canonical URLs redirect by the visitor's remembered language (then `Accept-Language`), and shared URLs render in it. A page cache, CDN or reverse proxy keyed only on the URL would serve one visitor's language to the next. Vary on the session cookie and `Accept-Language`, or don't cache those URLs.
 - **Framework internals.** The package relies on three `#[doc(hidden)]` items of `laravel-rust`: `Handler::into_method_router` (to register per-locale copies of a handler), `laravel::url::__private` (to build URLs from string parameters) and the `@params` arm of the framework's `route!` macro (so `route!` / `redirect!` accept the framework's argument syntax). They aren't covered by the framework's semver promises.
 
