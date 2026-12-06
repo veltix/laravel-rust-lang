@@ -103,6 +103,27 @@ impl fmt::Display for Translations {
     }
 }
 
+/// Query one language of a translatable column, as `Post::title.locale("et").eq("Tere")`.
+#[cfg(feature = "database")]
+pub trait TranslatedColumn {
+    /// The text stored for `locale`, usable anywhere a column expression is.
+    fn locale(self, locale: &str) -> laravel::db::Expr;
+}
+
+#[cfg(feature = "database")]
+impl<M> TranslatedColumn for laravel::model::Column<M, Translations> {
+    fn locale(self, locale: &str) -> laravel::db::Expr {
+        self.path(locale)
+    }
+}
+
+#[cfg(feature = "database")]
+impl<M> TranslatedColumn for laravel::model::Column<M, Option<Translations>> {
+    fn locale(self, locale: &str) -> laravel::db::Expr {
+        self.path(locale)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Translations;

@@ -40,6 +40,7 @@ jobs:
           cargo clippy -p laravel-rust-lang --lib --locked -- -D warnings
           cargo clippy -p laravel-rust-lang --lib --locked --features minijinja -- -D warnings
           cargo clippy -p laravel-rust-lang --lib --locked --features inertia -- -D warnings
+          cargo clippy -p laravel-rust-lang --lib --locked --features database-sqlite -- -D warnings
 
       - name: Test
         run: cargo test --workspace --locked

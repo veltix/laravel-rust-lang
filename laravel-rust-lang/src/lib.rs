@@ -31,6 +31,8 @@ pub use middleware::{PreferredLocale, negotiate, resolve_api_locale, resolve_loc
 pub use names::native_name;
 pub use provider::LangServiceProvider;
 pub use switcher::{Alternate, alternates, hreflang, switch_locale};
+#[cfg(feature = "database")]
+pub use translations::TranslatedColumn;
 pub use translations::Translations;
 
 /// Placeholder and flattening cases `laravel-rust-lang-macros` must agree with. Each crate
