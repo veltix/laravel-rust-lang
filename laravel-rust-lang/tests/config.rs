@@ -112,3 +112,92 @@ async fn boot_fails_when_a_locale_is_empty() {
 
     assert!(format!("{error:#}").contains("empty"), "{error:#}");
 }
+
+fn domain_app(domains: &str) -> Application {
+    support::configure()
+        .with_envs([("LANG_LOCALES", "en,et"), ("LANG_DOMAINS", domains)])
+        .create()
+}
+
+async fn boot_error(domains: &str) -> String {
+    format!("{:#}", domain_app(domains).boot().await.unwrap_err())
+}
+
+#[laravel::test]
+async fn domains_are_off_by_default() {
+    let app = support::configure().create();
+    let config = config_of(&app);
+
+    assert!(!config.domain_mode());
+    assert!(config.domains().is_empty());
+}
+
+#[laravel::test]
+async fn domains_parse_locale_host_pairs() {
+    let app = domain_app("et=example.ee, en=example.com");
+    app.boot().await.unwrap();
+    let config = config_of(&app);
+
+    assert!(config.domain_mode());
+    assert_eq!(config.domains().len(), 2);
+    assert_eq!(config.domain_of("et"), Some("example.ee"));
+    assert_eq!(config.domain_of("en"), Some("example.com"));
+    assert_eq!(config.domain_of("ru"), None);
+}
+
+#[laravel::test]
+async fn boot_fails_when_a_locale_has_no_domain() {
+    assert!(
+        boot_error("et=example.ee")
+            .await
+            .contains("no domain for the locale `en`")
+    );
+}
+
+#[laravel::test]
+async fn boot_fails_for_a_domain_of_an_unknown_locale() {
+    assert!(
+        boot_error("et=example.ee,en=example.com,ru=example.ru")
+            .await
+            .contains("`ru`")
+    );
+}
+
+#[laravel::test]
+async fn boot_fails_for_duplicate_hosts() {
+    assert!(
+        boot_error("et=Example.com,en=example.com:443")
+            .await
+            .contains("more than once")
+    );
+}
+
+#[laravel::test]
+async fn boot_fails_for_invalid_hosts() {
+    for bad in [
+        "et=https://example.ee,en=example.com",
+        "et=example.ee/x,en=example.com",
+        "et=example.ee:,en=example.com",
+        "et=,en=example.com",
+        "et",
+        "et=a b,en=example.com",
+    ] {
+        assert!(boot_error(bad).await.contains("LANG_DOMAINS"), "{bad}");
+    }
+}
+
+#[laravel::test]
+async fn locale_of_host_ignores_case_and_default_ports() {
+    let app = domain_app("et=Example.EE,en=example.com:8080");
+    app.boot().await.unwrap();
+    let config = config_of(&app);
+
+    assert_eq!(config.locale_of_host("example.ee"), Some("et"));
+    assert_eq!(config.locale_of_host("EXAMPLE.ee"), Some("et"));
+    assert_eq!(config.locale_of_host("example.ee:443"), Some("et"));
+    assert_eq!(config.locale_of_host("example.ee:80"), Some("et"));
+    assert_eq!(config.locale_of_host("example.ee:8080"), None);
+    assert_eq!(config.locale_of_host("example.com:8080"), Some("en"));
+    assert_eq!(config.locale_of_host("example.com"), None);
+    assert_eq!(config.locale_of_host("other.test"), None);
+}
