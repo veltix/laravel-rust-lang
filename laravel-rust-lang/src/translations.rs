@@ -112,6 +112,20 @@ impl FromIterator<(String, String)> for Translations {
     }
 }
 
+/// Fills a route parameter, such as `{post:slug}`, with the text in the locale the URL is built
+/// for: the [`route!`](crate::route) macro's `locale`, else the current locale. There is no
+/// fallback, as a URL in one language must not carry another language's slug; without text in
+/// that locale the parameter is empty, and [`route!`](crate::route) fails naming the locale.
+impl laravel::url::RouteParam for Translations {
+    fn to_route_param(&self) -> String {
+        if let Some(text) = self.get_in(&crate::locale::url_locale()) {
+            return text.to_owned();
+        }
+        crate::locale::url_parameter_missing();
+        String::new()
+    }
+}
+
 impl fmt::Display for Translations {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.get())

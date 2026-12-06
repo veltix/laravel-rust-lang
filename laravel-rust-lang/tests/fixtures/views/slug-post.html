@@ -1,0 +1,2 @@
+<!DOCTYPE html>
+<html><head>{{ head() }}</head><body>{% if post.slug[locale()] %}{{ route("posts::show", post) }}{% endif %}|{% for a in alternates() %}[{{ a.locale }}|{{ a.url }}]{% endfor %}</body></html>

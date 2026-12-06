@@ -10,6 +10,8 @@ use laravel::routing::RouteHandler;
 use laravel::url::__private::{box_param, positional as positional_params};
 use percent_encoding::percent_decode_str;
 
+use crate::slug::FoundSlugs;
+
 /// Locale indexes are const generics on [`Variant`](super::Variant), so their number is fixed.
 pub(crate) const MAX_LOCALES: usize = 16;
 
@@ -370,10 +372,17 @@ pub(crate) struct LocaleUrl {
     pub(crate) url: laravel::Result<String>,
     /// Whether the URL is the canonical one, which doesn't choose the locale.
     pub(crate) shared: bool,
+    /// Whether a found record has no slug in the locale, so the page has no URL in it.
+    pub(crate) untranslated: bool,
 }
 
 /// Every locale's URL for the route with `pattern`, filled with the current request's `params`.
-pub(crate) fn alternates_for_pattern(pattern: &str, params: &[(String, String)]) -> Option<Vec<LocaleUrl>> {
+/// A parameter in `slugs` takes each locale's own slug instead.
+pub(crate) fn alternates_for_pattern(
+    pattern: &str,
+    params: &[(String, String)],
+    slugs: &FoundSlugs,
+) -> Option<Vec<LocaleUrl>> {
     let (locales, build) = read(|registry| {
         let (handler, _) = registry.patterns.get(pattern)?;
         let found = registry.handlers.get(handler)?;
@@ -388,10 +397,27 @@ pub(crate) fn alternates_for_pattern(pattern: &str, params: &[(String, String)])
         locales
             .into_iter()
             .enumerate()
-            .map(|(index, (locale, shared))| LocaleUrl {
-                locale,
-                url: build(index, &[], params),
-                shared,
+            .map(|(index, (locale, shared))| {
+                let localized: Option<Vec<(String, String)>> = params
+                    .iter()
+                    .map(|(name, value)| match slugs.get(name) {
+                        Some(slugs) => Some((name.clone(), slugs.get_in(&locale)?.to_owned())),
+                        None => Some((name.clone(), value.clone())),
+                    })
+                    .collect();
+                let url = match &localized {
+                    Some(localized) => build(index, &[], localized),
+                    None => Err(laravel::abort_with(
+                        500,
+                        format!("laravel-rust-lang: the page's record has no slug in `{locale}`"),
+                    )),
+                };
+                LocaleUrl {
+                    untranslated: localized.is_none(),
+                    locale,
+                    url,
+                    shared,
+                }
             })
             .collect(),
     )
@@ -572,7 +598,8 @@ mod tests {
             assert_eq!(locale_index("en"), Some(1));
             assert_eq!(locale_index("fr"), None);
 
-            let alternates = alternates_for_pattern("/tooted/{id}", &[("id".into(), "5".into())]).unwrap();
+            let alternates =
+                alternates_for_pattern("/tooted/{id}", &[("id".into(), "5".into())], &FoundSlugs::new()).unwrap();
             let alternates: Vec<(String, String)> = alternates
                 .into_iter()
                 .map(|found| (found.locale, found.url.unwrap()))
@@ -582,7 +609,7 @@ mod tests {
             assert_eq!(alternates[1].0, "en");
             assert!(alternates[1].1.ends_with("/en/products/5"), "{alternates:?}");
 
-            let shared: Vec<(String, bool)> = alternates_for_pattern("/x", &[])
+            let shared: Vec<(String, bool)> = alternates_for_pattern("/x", &[], &FoundSlugs::new())
                 .unwrap()
                 .into_iter()
                 .map(|found| (found.locale, found.shared))

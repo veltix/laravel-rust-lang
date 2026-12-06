@@ -1,6 +1,5 @@
 //! `Localized<M>`: the record a route's slug names, in the URL's language.
 
-use std::collections::BTreeMap;
 use std::ops::Deref;
 
 use laravel::axum::body::Body;
@@ -12,13 +11,10 @@ use laravel::http::{IntoResponse, Redirect, Request, Response};
 use laravel::model::Model;
 use laravel::routing::CurrentRoute;
 
-use super::Sluggable;
+use super::{FoundSlugs, SLUGS, Sluggable};
 use crate::routing::registry::{self, LocaleMatch};
 use crate::switcher::with_query;
 use crate::{TranslatedColumn, Translations};
-
-/// The slugs of each record a request found, by route parameter, for the language switcher.
-const SLUGS: &str = "laravel_rust_lang.slugs";
 
 /// A handler argument that holds the record whose slug the route's
 /// [`SLUG_PARAMETER`](Sluggable::SLUG_PARAMETER) holds, in the URL's language. It dereferences
@@ -108,6 +104,7 @@ async fn extract<M: Sluggable>(request: &Request) -> Result<M, Response> {
     }
 
     remember(parameter, record.slugs());
+    crate::switcher::slugs_found(request);
     Ok(record)
 }
 
@@ -149,7 +146,7 @@ fn url_in(route: &CurrentRoute, parameter: &str, slug: &str, locale: &str) -> Op
             (name.clone(), value.to_owned())
         })
         .collect();
-    registry::alternates_for_pattern(route.uri(), &params)?
+    registry::alternates_for_pattern(route.uri(), &params, &FoundSlugs::new())?
         .into_iter()
         .find(|found| found.locale == locale)?
         .url
@@ -158,7 +155,7 @@ fn url_in(route: &CurrentRoute, parameter: &str, slug: &str, locale: &str) -> Op
 
 /// Keeps the record's slugs for the rest of the request, in its own context.
 fn remember(parameter: &str, slugs: &Translations) {
-    let mut found: BTreeMap<String, Translations> = context::get_hidden(SLUGS).unwrap_or_default();
+    let mut found: FoundSlugs = context::get_hidden(SLUGS).unwrap_or_default();
     found.insert(parameter.to_owned(), slugs.clone());
     context::add_hidden(SLUGS, found);
 }

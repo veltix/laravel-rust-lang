@@ -6,6 +6,7 @@ use laravel::http::Redirect;
 use laravel::routing::RouteHandler;
 use laravel::url::RouteParams;
 
+use crate::locale::building_url_in;
 use crate::routing::Variant;
 use crate::routing::registry::{self, Registration, dispatch_locale_index};
 
@@ -22,14 +23,20 @@ pub fn __route<H, T>(handler: H, locale: Option<&str>, params: impl RouteParams)
 where
     H: RouteHandler<T> + Copy + 'static,
 {
-    match target::<H>(locale)? {
+    let locale = target_locale(locale);
+    let registration = target::<H>(&locale)?;
+    let (url, missing) = building_url_in(&locale, || match registration {
         Registration::Canonical => laravel::url::route(handler, params),
         Registration::Variant(index) => dispatch_locale_index!(
             index,
             N => laravel::url::route(Variant::<H, N>(handler), params),
             _ => Err(no_url(&format!("index {index}"))),
         ),
+    });
+    if missing {
+        return Err(no_translated_param(&locale));
     }
+    url
 }
 
 /// A redirect to the URL [`__route`] builds. As with [`Redirect::route`], a URL that can't be
@@ -40,33 +47,45 @@ pub fn __redirect<H, T>(handler: H, locale: Option<&str>, params: impl RoutePara
 where
     H: RouteHandler<T> + Copy + 'static,
 {
-    match target::<H>(locale) {
-        Ok(Registration::Canonical) => Redirect::route(handler, params),
-        Ok(Registration::Variant(index)) => dispatch_locale_index!(
+    let locale = target_locale(locale);
+    let registration = match target::<H>(&locale) {
+        Ok(registration) => registration,
+        Err(error) => return failed_redirect(&error),
+    };
+    let (redirect, missing) = building_url_in(&locale, || match registration {
+        Registration::Canonical => Redirect::route(handler, params),
+        Registration::Variant(index) => dispatch_locale_index!(
             index,
             N => Redirect::route(Variant::<H, N>(handler), params),
             _ => failed_redirect(&no_url(&format!("index {index}"))),
         ),
-        Err(error) => failed_redirect(&error),
+    });
+    if missing {
+        return failed_redirect(&no_translated_param(&locale));
     }
+    redirect
+}
+
+fn target_locale(locale: Option<&str>) -> String {
+    locale.map_or_else(crate::locale, str::to_owned)
 }
 
 /// Which registration builds the URL: the handler itself unless `localized` registered it.
 #[track_caller]
-fn target<H: 'static>(locale: Option<&str>) -> laravel::Result<Registration> {
-    let current;
-    let locale = match locale {
-        Some(locale) => locale,
-        None => {
-            current = crate::locale();
-            &current
-        }
-    };
+fn target<H: 'static>(locale: &str) -> laravel::Result<Registration> {
     match registry::registration(TypeId::of::<H>(), locale) {
         None => Ok(Registration::Canonical),
         Some(Some(registration)) => Ok(registration),
         Some(None) => Err(no_url(&format!("`{locale}`"))),
     }
+}
+
+/// A translated parameter, such as a record's slug, has no text in `locale`.
+#[track_caller]
+fn no_translated_param(locale: &str) -> laravel::Error {
+    laravel::Error::msg(format!(
+        "laravel-rust-lang: a translated route parameter, such as a slug, has no value in `{locale}`"
+    ))
 }
 
 #[track_caller]

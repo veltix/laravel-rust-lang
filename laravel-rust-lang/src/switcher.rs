@@ -12,6 +12,7 @@ use crate::locale::with_config;
 use crate::middleware::{SESSION_KEY, route_locale};
 use crate::names::native_name;
 use crate::routing::registry;
+use crate::slug::{self, FoundSlugs};
 
 /// The current page's localized URLs, kept for templates, which don't see the request.
 const PAGE_URLS: &str = "laravel_rust_lang.page_urls";
@@ -70,19 +71,30 @@ fn switcher(page: Option<Vec<(String, String)>>) -> Vec<Alternate> {
 struct PageUrl {
     locale: String,
     url: String,
-    /// Whether the URL is the canonical one, which follows the session's locale.
+    /// Whether the URL doesn't choose the locale by itself: the canonical one, which follows the
+    /// session's locale, or the switch endpoint, for a record with no slug in the locale.
     shared: bool,
 }
 
-/// Each locale's URL for the matched localized route, keeping the query string. `None` outside
-/// localized routes; a locale whose URL can't be built is left out.
+/// Each locale's URL for the matched localized route, keeping the query string. A found
+/// record's slug parameter takes each locale's own slug; a locale the record has no slug in gets
+/// the switch endpoint. `None` outside localized routes; a locale whose URL can't be built is
+/// left out.
 fn page_urls(request: &Request) -> Option<Vec<PageUrl>> {
     let route = request.current_route()?;
-    let urls = registry::alternates_for_pattern(route.uri(), route.params())?;
+    let slugs = slug::found_for(route);
+    let urls = registry::alternates_for_pattern(route.uri(), route.params(), &slugs)?;
     let query = request.uri().query();
     Some(
         urls.into_iter()
             .filter_map(|found| {
+                if found.untranslated {
+                    return Some(PageUrl {
+                        url: laravel::url::route(switch_locale, found.locale.as_str()).ok()?,
+                        locale: found.locale,
+                        shared: true,
+                    });
+                }
                 Some(PageUrl {
                     url: with_query(found.url.ok()?, query),
                     locale: found.locale,
@@ -138,7 +150,7 @@ fn return_url(request: &Request, locale: &str) -> Option<String> {
         return None;
     }
     if let Some((pattern, params)) = registry::match_path(path) {
-        let url = registry::alternates_for_pattern(&pattern, &params)?
+        let url = registry::alternates_for_pattern(&pattern, &params, &FoundSlugs::new())?
             .into_iter()
             .find(|found| found.locale == locale)
             .and_then(|found| found.url.ok());
@@ -154,14 +166,30 @@ fn return_url(request: &Request, locale: &str) -> Option<String> {
 /// the route's own middleware sets it only after the web middleware.
 #[middleware]
 pub async fn hreflang(request: Request, next: Next) -> Response {
-    if let Some(urls) = page_urls(&request) {
-        let locale = with_config(|config| route_locale(&request, config)).flatten();
+    publish(&request);
+    let response = next.run(request).await;
+    slug::forget_found();
+    response
+}
+
+/// Puts the page's `hreflang` links in the head and keeps its switcher URLs for templates.
+fn publish(request: &Request) {
+    if let Some(urls) = page_urls(request) {
+        let locale = with_config(|config| route_locale(request, config)).flatten();
         if let Some(locale) = locale {
             head::merge(hreflang_head(&locale, &urls));
         }
         context::add_hidden(PAGE_URLS, switcher_urls(&urls));
     }
-    next.run(request).await
+}
+
+/// Once [`Localized`](crate::slug::Localized) found a record, the page's links use its slugs.
+/// Only where the `hreflang` middleware runs.
+#[cfg(feature = "database")]
+pub(crate) fn slugs_found(request: &Request) {
+    if context::get_hidden::<Vec<(String, String)>>(PAGE_URLS).is_some() {
+        publish(request);
+    }
 }
 
 fn hreflang_head(locale: &str, urls: &[PageUrl]) -> Head {

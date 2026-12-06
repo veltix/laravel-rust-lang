@@ -75,20 +75,25 @@ mod template {
             };
             placeholder.and_then(|(_, field)| field.clone())
         };
-        let mut positional = Vec::new();
-        for (position, value) in args.iter().enumerate() {
-            positional.push(param(value, field_of(None, Some(position)).as_deref())?);
-        }
-        let mut named = Vec::new();
         let mut chosen = None;
+        let mut values = Vec::new();
         for key in kwargs.args().map(str::to_owned).collect::<Vec<_>>() {
             let value: Value = kwargs.get(&key)?;
             if key == "locale" {
                 chosen = Some(value.to_string());
             } else {
-                let value = param(&value, field_of(Some(&key), None).as_deref())?;
-                named.push((key, value));
+                values.push((key, value));
             }
+        }
+        let locale = chosen.unwrap_or_else(locale);
+        let mut positional = Vec::new();
+        for (position, value) in args.iter().enumerate() {
+            positional.push(param(value, field_of(None, Some(position)).as_deref(), &locale)?);
+        }
+        let mut named = Vec::new();
+        for (key, value) in values {
+            let value = param(&value, field_of(Some(&key), None).as_deref(), &locale)?;
+            named.push((key, value));
         }
         // Positional values fill the placeholders in order, and the named ones fill by name
         // or else make the query string.
@@ -102,7 +107,6 @@ mod template {
             }
             named.splice(0..0, filled);
         }
-        let locale = chosen.unwrap_or_else(locale);
         let index = crate::routing::registry::locale_index(&locale)
             .ok_or_else(|| invalid(format!("`{locale}` is not a supported locale")))?;
         crate::routing::registry::url_for_strings(handler, index, positional, named)
@@ -111,28 +115,33 @@ mod template {
     }
 
     /// A route parameter from a template: a string, a number, or a map, whose `field` (default
-    /// `id`) fills the placeholder.
-    fn param(value: &Value, field: Option<&str>) -> Result<String, Error> {
+    /// `id`) fills the placeholder. A field that is itself a `{locale: text}` map, such as a
+    /// translated slug, fills it with the text in `locale`, without falling back.
+    fn param(value: &Value, field: Option<&str>, locale: &str) -> Result<String, Error> {
+        let invalid = |message: String| Error::new(ErrorKind::InvalidOperation, message);
         match value.kind() {
             ValueKind::String | ValueKind::Number => Ok(value.to_string()),
-            ValueKind::Map => value
-                .get_attr(field.unwrap_or("id"))
-                .ok()
-                .filter(|id| matches!(id.kind(), ValueKind::String | ValueKind::Number))
-                .map(|id| id.to_string())
-                .ok_or_else(|| {
-                    Error::new(
-                        ErrorKind::InvalidOperation,
-                        format!(
-                            "a route parameter given a map uses its `{}`, which this one doesn't have",
-                            field.unwrap_or("id")
-                        ),
-                    )
-                }),
-            kind => Err(Error::new(
-                ErrorKind::InvalidOperation,
-                format!("a route parameter must be a string, a number or a map with an `id`, not {kind}"),
-            )),
+            ValueKind::Map => {
+                let field = field.unwrap_or("id");
+                let found = value.get_attr(field).ok().filter(|found| !found.is_undefined());
+                match found {
+                    Some(found) if matches!(found.kind(), ValueKind::String | ValueKind::Number) => {
+                        Ok(found.to_string())
+                    }
+                    Some(found) if found.kind() == ValueKind::Map => found
+                        .get_item(&Value::from(locale))
+                        .ok()
+                        .filter(|text| text.kind() == ValueKind::String && text.as_str() != Some(""))
+                        .map(|text| text.to_string())
+                        .ok_or_else(|| invalid(format!("the route parameter's `{field}` has no value in `{locale}`"))),
+                    _ => Err(invalid(format!(
+                        "a route parameter given a map uses its `{field}`, which this one doesn't have"
+                    ))),
+                }
+            }
+            kind => Err(invalid(format!(
+                "a route parameter must be a string, a number or a map with an `id`, not {kind}"
+            ))),
         }
     }
 
