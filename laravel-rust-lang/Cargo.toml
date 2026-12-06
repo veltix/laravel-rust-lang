@@ -25,7 +25,13 @@ include = [
 ]
 
 [features]
-database = ["laravel-rust/database-sqlite"]
+# `database` alone does not compile standalone: laravel-rust needs a driver, which the
+# application picks (enable one of the `database-*` features, or enable the driver on
+# `laravel-rust` itself and let cargo unify features).
+database = ["laravel-rust/database"]
+database-sqlite = ["database", "laravel-rust/database-sqlite"]
+database-postgres = ["database", "laravel-rust/database-postgres"]
+database-mysql = ["database", "laravel-rust/database-mysql"]
 minijinja = ["laravel-rust/minijinja"]
 inertia = ["laravel-rust/inertia"]
 
@@ -45,7 +51,7 @@ tokio = { version = "1", default-features = false, features = ["rt"] }
 toml = "1"
 
 [dev-dependencies]
-laravel-rust-lang = { path = ".", features = ["minijinja", "inertia"] }
+laravel-rust-lang = { path = ".", features = ["minijinja", "inertia", "database-sqlite"] }
 laravel-rust = { version = "0.2", default-features = false, features = ["minijinja", "inertia"] }
 tokio = { version = "1", features = ["macros", "rt", "time"] }
 trybuild = "1.0.126"
