@@ -31,7 +31,8 @@ use crate::{TranslatedColumn, Translations};
 /// permanently to the record's URL in the URL's language, `/en/blog/winter-in-tallinn`, keeping
 /// the query string. Other methods than `GET` and `HEAD` are served without a redirect. A slug
 /// that no record has responds with a `404`. On the canonical URL, the slug is looked up in the
-/// visitor's language first.
+/// visitor's language first. Use at most one `Localized` per route: with two, a `hreflang` link can
+/// keep another record's slug.
 ///
 /// Once it found the record, the page's `hreflang` links, `og:locale` and language switcher
 /// ([`alternates`](crate::alternates), the template `alternates()` and the Inertia `lang` prop)

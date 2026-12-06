@@ -50,7 +50,7 @@ pub fn create() -> Application {
 
 The provider:
 
-- adds `resolve_locale` (picks the request's locale) and `hreflang` (adds `<link rel="alternate" hreflang>` and `og:locale` to localized pages) to the `web` middleware group, and `resolve_api_locale` (from `Accept-Language`) to the `api` group;
+- adds `resolve_locale` (picks the request's locale) and `hreflang` (adds `<link rel="alternate" hreflang>` and `og:locale` to localized pages; a route with a field placeholder such as `{product:id}` gets them only through `Localized` or `publish_alternates(&request)`, see the slugs reference) to the `web` middleware group, and `resolve_api_locale` (from `Accept-Language`) to the `api` group;
 - registers `GET /locale/{locale}`, the language switch endpoint;
 - translates the framework's validation errors (the JSON `422` and the errors flashed with the redirect back, whose old input stays the framework's, without password fields) and, on both the `web` and `api` groups, its "This action is unauthorized." `403` message;
 - adds the MiniJinja functions `t`, `locale`, `locales`, `alternates` and a locale-aware `route`;

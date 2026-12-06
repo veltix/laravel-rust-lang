@@ -19,7 +19,7 @@ pub use extract::Localized;
 pub use generate::{OnUpdate, Sluggable, generate_on_create, generate_on_update, unique_slug};
 
 /// Turns `text` into a URL slug: transliterates to ASCII (`Õun` becomes `oun`, `Привет` becomes
-/// `privet`), then applies the framework's `Str::slug`. Empty or symbols-only text yields `""`.
+/// `privet`), then applies the framework's `Str::slug`. Empty or punctuation-only text yields `""`.
 pub fn slugify(text: &str) -> String {
     deunicode::deunicode(text).slug()
 }

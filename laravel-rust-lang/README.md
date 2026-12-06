@@ -309,7 +309,7 @@ Complete, accessible switchers (inline links and a dropdown) for each frontend a
 
 ### hreflang
 
-On a localized route, the `hreflang` middleware adds `<link rel="alternate" hreflang="..">` for every locale, `x-default` for the default locale's URL, and `og:locale` to the page's head. A MiniJinja layout renders them with `{{ head() }}`, an Inertia root view with `{{ inertia_head }}`.
+On a localized route, the `hreflang` middleware adds `<link rel="alternate" hreflang="..">` for every locale, `x-default` for the default locale's URL, and `og:locale` to the page's head. A route with a field placeholder such as `{product:id}` gets them only through `Localized` or `publish_alternates(&request)` (see [Slugs](#slugs)). A MiniJinja layout renders them with `{{ head() }}`, an Inertia root view with `{{ inertia_head }}`.
 
 ### MiniJinja
 
@@ -539,7 +539,7 @@ A misuse (an unknown option, a missing column, `#[sluggable]` below `#[model]`, 
 ### How slugs are made
 
 - `laravel_rust_lang::slug::slugify(text)` transliterates to ASCII with the `deunicode` crate and then applies the framework's `Str::slug`: `Talv Tallinnas` becomes `talv-tallinnas`, `Õun ja Äädikas` becomes `oun-ja-aadikas`, `Привет мир` becomes `privet-mir`. It needs no `database` feature.
-- On create, every language with source text and no slug gets one. On update, a language that gained source text and has no slug gets one. With `on_update = regenerate`, a language whose source text changed also gets a new slug, unless the same update sets that slug.
+- On create, every language with source text and no slug gets one. On update, a language that gained source text and has no slug gets one. With `on_update = regenerate`, a language whose source text changed also gets a new slug, unless the same update sets that slug to a different value. An update that sets a slug to the value it already has doesn't count as setting it, so that slug is regenerated.
 - A slug is unique within its language in the table: the first duplicate gets `-2`, then `-3`. The record's own slug doesn't count on update. Two posts titled `Tere` in Estonian get `tere` and `tere-2`.
 - A slug that is set explicitly (in `create!`, or in an update) is never overwritten. Explicit slugs are stored as given: they aren't slugified or checked for uniqueness.
 - A language with no source text gets no slug, and never the fallback: `fallback` is for text that slugifies to nothing, not for a missing translation.
@@ -603,16 +603,17 @@ impl Hooks for Article {
 `Localized<Post>` is a handler argument that dereferences to the `Post` (`into_inner()` takes it). Register the route inside `route.localized(..)` with the slug as a field placeholder, `/blog/{post:slug}`; the route's three URLs are then `/blog/..`, `/blogi/..` and `/en/blog/..` as usual.
 
 - It finds the record whose slug in the URL's language is the URL's slug. An unknown slug is a `404`.
-- A slug that belongs to another language of a record, such as `/en/blog/talv-tallinnas`, answers `301` to the record's URL in the URL's language, `/en/blog/winter-in-tallinn`, keeping the query string. Only `GET` and `HEAD` are redirected; `POST`, `PUT` and the like are served.
+- A slug that belongs to another language of a record, such as `/en/blog/talv-tallinnas`, answers `301` to the record's URL in the URL's language, `/en/blog/winter-in-tallinn`, keeping the query string. The `301` is permanent, so browsers and CDNs cache it. Only `GET` and `HEAD` are redirected; `POST`, `PUT` and the like are served.
 - A record with no slug in the URL's language is served under the slug of another language, without a redirect.
-- On a canonical URL shared by several languages (see Localized routes), the slug is looked up in the visitor's language first, then in the others. A visit that the canonical redirect sends to the language's own URL and then to the right slug makes two redirects in a row.
+- On a pure canonical URL, a `GET` is redirected to the visitor's language before the extractor runs, and then to the right slug if that differs: two redirects in a row. Other methods reach the extractor, which looks the slug up in the visitor's language first, then in the others. A canonical route shared with one language (see Localized routes) is looked up the same way.
+- Use at most one `Localized` per route. With two, a `hreflang` link can keep another record's slug.
 - Duplicate slugs, which only explicit slugs can make, resolve to the lowest key.
 
 ### Links, switcher and hreflang
 
 `Translations` is a route parameter. `route!(show, &post)` fills `{post:slug}` with the slug in the URL's language (`/blogi/talv-tallinnas`; `locale = "en"` gives `/en/blog/winter-in-tallinn`), and so do `redirect!` and the MiniJinja `route()`. It never falls back to another language's slug, since an English URL must not carry an Estonian slug: a record with no slug in the target language makes `route!` return an error that names the language.
 
-- **Switcher.** After `Localized` found the record, `alternates` (and the template `alternates()` and the Inertia `lang` prop) use each language's own slug, so switching on `/blogi/talv-tallinnas` lands on `/en/blog/winter-in-tallinn`. A language the record has no slug in goes through `/locale/{locale}` instead, which changes the language and redirects to that language's version of the page; for a slugged page that is a second redirect.
+- **Switcher.** After `Localized` found the record, `alternates` (and the template `alternates()` and the Inertia `lang` prop) use each language's own slug, so switching on `/blogi/talv-tallinnas` lands on `/en/blog/winter-in-tallinn`. A language the record has no slug in goes through `/locale/{locale}` instead, which changes the language and redirects to the page's URL in it, such as `/en/blog/<et-slug>`, served directly without a second redirect. The double redirect is for a switcher entry that goes through the endpoint because its URL is shared with the canonical one while the record does have a slug in that language: the endpoint leads to the canonical URL, which then redirects to the slug.
 - **hreflang.** Each language with a slug gets its own `hreflang` link and `og:locale`. A language without a slug has none, and `x-default` is left out when the default language has no slug. The `hreflang` middleware leaves routes with a field placeholder to `Localized`.
 - **A route with a field placeholder that doesn't use `Localized`**, such as `/blog/by-id/{post:id}`, has no `hreflang` links unless the handler calls `laravel_rust_lang::publish_alternates(&request)`.
 - The Inertia `lang` prop is lazy: it is built when the page is rendered, after `Localized` found the record.
