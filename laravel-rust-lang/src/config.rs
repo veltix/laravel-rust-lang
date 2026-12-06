@@ -33,6 +33,10 @@ pub struct LangConfig {
     /// `locale=host` pairs serving each locale from its own domain; empty means path-prefix mode.
     #[env("LANG_DOMAINS", separator = ",")]
     pub domains: Vec<String>,
+
+    /// The IANA time zone dates and times are shown in.
+    #[env("LANG_TIMEZONE", default = "UTC")]
+    pub timezone: String,
 }
 
 impl LangConfig {
@@ -185,6 +189,12 @@ impl LangConfig {
                     "The {setting} locale `{locale}` is not listed in LANG_LOCALES."
                 ));
             }
+        }
+        if laravel::time::tz::TimeZone::get(&self.timezone).is_err() {
+            return Err(format!(
+                "LANG_TIMEZONE `{}` is not an IANA time zone name, such as `Europe/Tallinn`.",
+                self.timezone
+            ));
         }
         self.validate_domains()
     }

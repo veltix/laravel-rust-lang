@@ -14,9 +14,12 @@ app-database = ["laravel-rust/database-sqlite"]
 # laravel-rust-lang's own `database` feature.
 lang-database = ["laravel-rust-lang/database-sqlite"]
 
+# laravel-rust-lang's default `fmt` feature; without it the crate builds no ICU formatting.
+lang-fmt = ["laravel-rust-lang/fmt"]
+
 # The README's recommended combination: the driver on laravel-rust, plain `database` on this crate.
 app-driver-lang-database = ["laravel-rust/database-sqlite", "laravel-rust-lang/database"]
 
 [dependencies]
 laravel-rust = { version = "0.2", default-features = false, features = ["inertia", "minijinja"] }
-laravel-rust-lang = { path = "../laravel-rust-lang", features = ["inertia", "minijinja"] }
+laravel-rust-lang = { path = "../laravel-rust-lang", default-features = false, features = ["inertia", "minijinja"] }

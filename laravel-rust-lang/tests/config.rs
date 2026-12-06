@@ -26,6 +26,7 @@ async fn defaults_match_the_spec(app: Application) {
     assert!(!config.prefix_default_locale);
     assert!(config.detect_on_root);
     assert!(config.frontend_files.is_empty());
+    assert_eq!(config.timezone, "UTC");
 }
 
 fn with_overrides() -> Application {
@@ -73,6 +74,31 @@ async fn boot_fails_when_fallback_locale_is_not_in_locales() {
     let error = app.boot().await.unwrap_err();
 
     assert!(format!("{error:#}").contains("`de`"), "{error:#}");
+}
+
+fn with_tallinn_time() -> Application {
+    support::configure()
+        .with_env("LANG_TIMEZONE", "Europe/Tallinn")
+        .create()
+}
+
+#[laravel::test(app = with_tallinn_time)]
+async fn timezone_comes_from_the_environment(app: Application) {
+    assert_eq!(config_of(&app).timezone, "Europe/Tallinn");
+}
+
+#[laravel::test]
+async fn boot_fails_when_the_timezone_is_unknown() {
+    let app = support::configure()
+        .with_env("LANG_TIMEZONE", "Europe/Atlantis")
+        .create();
+
+    let error = format!("{:#}", app.boot().await.unwrap_err());
+
+    assert!(
+        error.contains("LANG_TIMEZONE") && error.contains("`Europe/Atlantis`"),
+        "{error}"
+    );
 }
 
 #[laravel::test]

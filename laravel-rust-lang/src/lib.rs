@@ -4,6 +4,8 @@ mod authorization;
 mod catalog;
 mod config;
 pub mod console;
+#[cfg(feature = "fmt")]
+pub mod fmt;
 pub mod format;
 mod frontend;
 pub mod lang;

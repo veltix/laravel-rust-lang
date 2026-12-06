@@ -84,6 +84,7 @@ The provider:
 | `LANG_PREFIX_DEFAULT_LOCALE` | `false` | `true` gives the default locale a prefix too (`/et/tooted`). |
 | `LANG_DETECT_ON_ROOT` | `true` | A first visit to `/` with a different browser language redirects to that language's home page. |
 | `LANG_DOMAINS` | (empty) | `locale=host` pairs, comma separated, serving each language from its own domain (`et=example.ee,en=example.com`). Empty keeps path prefixes. See [Domains per language](#domains-per-language). |
+| `LANG_TIMEZONE` | `UTC` | The IANA time zone (`Europe/Tallinn`) dates are shown in. An unknown name stops the application from booting. |
 | `LANG_FRONTEND_FILES` | (empty) | App files sent to the frontend, comma separated: a file name such as `messages`, `json` for the flat `{locale}.json`, `ns::file` for a package's file. Empty sends every app file. `routes` and `validation` are never sent. |
 
 Out of the box the application is English only. The examples below use an Estonian site that also has English pages:
