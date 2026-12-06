@@ -16,24 +16,14 @@ use crate::locale::{locale, with_config};
 /// nothing. A `null` text, which a blank form field becomes, is left out.
 ///
 /// As an input field, validate it with the rules in [`rules`](crate::rules).
+/// Using it as a validated input field, or as a model column, requires this
+/// crate's `database` feature (or a `database-*` one), which derives
+/// `db::Json`. Without it, `Translations` is a plain serde type: it displays
+/// and works in Inertia props and templates, but not as `#[laravel::input]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "database", derive(laravel::db::Json))]
 #[serde(transparent)]
 pub struct Translations(#[serde(deserialize_with = "without_nulls")] BTreeMap<String, String>);
-
-// `laravel::Newtype` can't stand in for `db::Json` here: when `laravel-rust` has a database
-// (which cargo unifies on from the application's own dependency) the derive also emits database
-// impls that `BTreeMap` lacks, whether or not this crate's `database` feature is on.
-#[cfg(not(feature = "database"))]
-impl laravel::validation::__private::Project for Translations {
-    fn project<'a>(
-        &'a self,
-        raw: Option<&'a laravel::validation::InputValue>,
-        ctx: &laravel::validation::__private::ProjectContext,
-    ) -> laravel::validation::__private::Decoded<'a> {
-        self.0.project(raw, ctx)
-    }
-}
 
 fn without_nulls<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<String, String>, D::Error> {
     let texts = BTreeMap::<String, Option<String>>::deserialize(deserializer)?;
