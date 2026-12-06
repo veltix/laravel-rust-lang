@@ -43,6 +43,14 @@ pub(crate) fn current_alternates() -> Vec<Alternate> {
     switcher(context::get_hidden(PAGE_URLS))
 }
 
+/// [`alternates`] as the `hreflang` middleware, or [`Localized`](crate::slug::Localized) once it
+/// found a record, published them. `None` where the middleware didn't publish any.
+#[cfg(feature = "inertia")]
+pub(crate) fn published_alternates() -> Option<Vec<Alternate>> {
+    laravel::context::Context::current()?;
+    context::get_hidden(PAGE_URLS).map(|page| switcher(Some(page)))
+}
+
 fn switcher(page: Option<Vec<(String, String)>>) -> Vec<Alternate> {
     let Some(locales) = with_config(|config| config.locales.clone()) else {
         return Vec::new();
@@ -74,6 +82,8 @@ struct PageUrl {
     /// Whether the URL doesn't choose the locale by itself: the canonical one, which follows the
     /// session's locale, or the switch endpoint, for a record with no slug in the locale.
     shared: bool,
+    /// Whether the page's record has no slug in the locale, so the page has no URL in it.
+    untranslated: bool,
 }
 
 /// Each locale's URL for the matched localized route, keeping the query string. A found
@@ -93,12 +103,14 @@ fn page_urls(request: &Request) -> Option<Vec<PageUrl>> {
                         url: laravel::url::route(switch_locale, found.locale.as_str()).ok()?,
                         locale: found.locale,
                         shared: true,
+                        untranslated: true,
                     });
                 }
                 Some(PageUrl {
                     url: with_query(found.url.ok()?, query),
                     locale: found.locale,
                     shared: found.shared,
+                    untranslated: false,
                 })
             })
             .collect(),
@@ -166,17 +178,30 @@ fn return_url(request: &Request, locale: &str) -> Option<String> {
 /// the route's own middleware sets it only after the web middleware.
 #[middleware]
 pub async fn hreflang(request: Request, next: Next) -> Response {
-    publish(&request);
+    // A field placeholder, such as `{post:slug}`, may hold a slug whose URL differs per locale:
+    // `Localized` adds the links once it found the record, as a head link can't be taken back.
+    let with_head = request
+        .current_route()
+        .is_none_or(|route| !has_field_placeholder(route.uri()));
+    publish(&request, with_head);
     let response = next.run(request).await;
     slug::forget_found();
     response
 }
 
-/// Puts the page's `hreflang` links in the head and keeps its switcher URLs for templates.
-fn publish(request: &Request) {
+fn has_field_placeholder(pattern: &str) -> bool {
+    pattern
+        .split('{')
+        .skip(1)
+        .any(|placeholder| placeholder.split('}').next().is_some_and(|inner| inner.contains(':')))
+}
+
+/// Puts the page's `hreflang` links in the head, when `with_head`, and keeps its switcher URLs
+/// for templates.
+fn publish(request: &Request, with_head: bool) {
     if let Some(urls) = page_urls(request) {
         let locale = with_config(|config| route_locale(request, config)).flatten();
-        if let Some(locale) = locale {
+        if with_head && let Some(locale) = locale {
             head::merge(hreflang_head(&locale, &urls));
         }
         context::add_hidden(PAGE_URLS, switcher_urls(&urls));
@@ -188,13 +213,16 @@ fn publish(request: &Request) {
 #[cfg(feature = "database")]
 pub(crate) fn slugs_found(request: &Request) {
     if context::get_hidden::<Vec<(String, String)>>(PAGE_URLS).is_some() {
-        publish(request);
+        publish(request, true);
     }
 }
 
+/// `hreflang` links for the locales the page has a URL in: a locale the page's record has no
+/// slug in is left out, and so is `x-default` when that's the default locale.
 fn hreflang_head(locale: &str, urls: &[PageUrl]) -> Head {
     let mut head = Head::new().og_locale(locale.replace('-', "_"));
-    for page in urls {
+    let urls: Vec<&PageUrl> = urls.iter().filter(|page| !page.untranslated).collect();
+    for page in &urls {
         head = head.alternate(&page.locale, &page.url);
     }
     let default = with_config(|config| config.default_locale.clone());

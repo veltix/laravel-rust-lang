@@ -1,9 +1,11 @@
 #![cfg(feature = "database")]
 
 use laravel::http::Request;
+use laravel::inertia::{self, Page, RootPage, props};
 use laravel::model::{create, model};
 use laravel::prelude::*;
 use laravel::testing::prelude::*;
+use laravel::view::Html;
 use laravel_rust_lang::routing::LocalizedRoutes;
 use laravel_rust_lang::{LangServiceProvider, Translations, alternates, lang_files, route, sluggable};
 use serde_json::{Value, json};
@@ -46,6 +48,22 @@ pub async fn links(post: Post) -> String {
     .join("\n")
 }
 
+pub async fn inertia_show(post: laravel_rust_lang::slug::Localized<Post>) -> Page {
+    inertia::render("Post", props! { "id" => post.id })
+}
+
+struct Inertia;
+
+impl inertia::Middleware for Inertia {
+    async fn share(&self, request: &Request) -> laravel::Result<inertia::Props> {
+        Ok(laravel_rust_lang::inertia_props(request))
+    }
+
+    fn root_view(&self, page: &RootPage<'_>) -> laravel::Result<Html> {
+        page.view("fixtures::app").render()
+    }
+}
+
 fn app() -> Application {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
@@ -63,9 +81,15 @@ fn app() -> Application {
         .with_views(|views, _| {
             views.namespace("fixtures", "tests/fixtures/views");
         })
+        .with_middleware(|middleware, _| {
+            middleware.web(|web| {
+                web.append(inertia::middleware(Inertia));
+            });
+        })
         .with_routing(|routing, _| {
             routing.web(|route| {
                 route.localized(|route| {
+                    route.get("/blog/{post:slug}/page", inertia_show);
                     route.get("/blog/{post:slug}", posts::show);
                     route.get("/blog/{post:slug}/alternates", switcher);
                 });
@@ -164,9 +188,14 @@ async fn missing_english_slug_switches_via_endpoint(app: Application) -> laravel
 
     app.get("/locale/en")
         .from("/blogi/ainult-eesti-keeles")
+        .await
+        .assert_redirect_to("/en/blog/ainult-eesti-keeles");
+    app.get("/locale/en")
+        .from("/blogi/ainult-eesti-keeles")
         .follow_redirects()
         .await
-        .assert_ok();
+        .assert_ok()
+        .assert_see("[et|");
     Ok(())
 }
 
@@ -191,19 +220,83 @@ async fn hreflang_uses_per_locale_slugs(app: Application) -> laravel::Result<()>
 }
 
 #[laravel::test(app = app)]
-async fn hreflang_never_points_a_locale_at_a_foreign_slug(app: Application) -> laravel::Result<()> {
+async fn hreflang_leaves_out_locales_without_a_slug(app: Application) -> laravel::Result<()> {
     estonian_only().await?;
+    winter().await?;
 
-    app.get("/en/blog/ainult-eesti-keeles")
-        .await
+    let response = app.get("/en/blog/ainult-eesti-keeles").await;
+    response
         .assert_ok()
         .assert_see_html(&format!(
             r#"<link rel="alternate" href="{ORIGIN}/blogi/ainult-eesti-keeles" hreflang="et">"#
         ))
         .assert_see_html(&format!(
-            r#"<link rel="alternate" href="{ORIGIN}/locale/en" hreflang="en">"#
+            r#"<link rel="alternate" href="{ORIGIN}/blogi/ainult-eesti-keeles" hreflang="x-default">"#
         ))
-        .assert_dont_see("/en/blog/ainult-eesti-keeles\"");
+        .assert_dont_see_html(r#"hreflang="en""#)
+        .assert_dont_see_html(r#"/en/blog/ainult-eesti-keeles" hreflang"#)
+        .assert_dont_see_html(r#"/locale/en" hreflang"#)
+        .assert_see(&format!("[en|{ORIGIN}/locale/en]"));
+
+    app.get("/blogi/talv-tallinnas")
+        .await
+        .assert_ok()
+        .assert_see_html(r#"hreflang="et""#)
+        .assert_see_html(&format!(
+            r#"<link rel="alternate" href="{ORIGIN}/en/blog/winter-in-tallinn" hreflang="en">"#
+        ));
+    Ok(())
+}
+
+#[laravel::test(app = app)]
+async fn x_default_is_left_out_without_a_default_locale_slug(app: Application) -> laravel::Result<()> {
+    create!(Post {
+        title: Translations::from([("en", "Only English")])
+    })
+    .await?;
+
+    app.get("/en/blog/only-english")
+        .await
+        .assert_ok()
+        .assert_see_html(&format!(
+            r#"<link rel="alternate" href="{ORIGIN}/en/blog/only-english" hreflang="en">"#
+        ))
+        .assert_dont_see_html(r#"hreflang="x-default""#)
+        .assert_dont_see_html(r#"hreflang="et""#);
+    Ok(())
+}
+
+#[laravel::test(app = app)]
+async fn inertia_alternates_use_each_locales_slug(app: Application) -> laravel::Result<()> {
+    winter().await?;
+
+    app.get("/blogi/talv-tallinnas/page")
+        .await
+        .assert_inertia()
+        .equals(
+            "lang.alternates",
+            json!([
+                { "locale": "et", "name": "Eesti", "url": format!("{ORIGIN}/blogi/talv-tallinnas/page"), "active": true },
+                { "locale": "en", "name": "English", "url": format!("{ORIGIN}/en/blog/winter-in-tallinn/page"), "active": false },
+            ]),
+        );
+    Ok(())
+}
+
+#[laravel::test(app = app)]
+async fn inertia_alternates_switch_via_endpoint_without_a_slug(app: Application) -> laravel::Result<()> {
+    estonian_only().await?;
+
+    app.get("/blogi/ainult-eesti-keeles/page")
+        .await
+        .assert_inertia()
+        .equals(
+            "lang.alternates",
+            json!([
+                { "locale": "et", "name": "Eesti", "url": format!("{ORIGIN}/blogi/ainult-eesti-keeles/page"), "active": true },
+                { "locale": "en", "name": "English", "url": format!("{ORIGIN}/locale/en"), "active": false },
+            ]),
+        );
     Ok(())
 }
 

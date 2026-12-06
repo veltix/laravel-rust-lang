@@ -6,7 +6,7 @@ use laravel::http::Redirect;
 use laravel::routing::RouteHandler;
 use laravel::url::RouteParams;
 
-use crate::locale::building_url_in;
+use crate::locale::UrlScope;
 use crate::routing::Variant;
 use crate::routing::registry::{self, Registration, dispatch_locale_index};
 
@@ -25,15 +25,16 @@ where
 {
     let locale = target_locale(locale);
     let registration = target::<H>(&locale)?;
-    let (url, missing) = building_url_in(&locale, || match registration {
+    let scope = UrlScope::enter(&locale);
+    let url = match registration {
         Registration::Canonical => laravel::url::route(handler, params),
         Registration::Variant(index) => dispatch_locale_index!(
             index,
             N => laravel::url::route(Variant::<H, N>(handler), params),
             _ => Err(no_url(&format!("index {index}"))),
         ),
-    });
-    if missing {
+    };
+    if scope.missing() {
         return Err(no_translated_param(&locale));
     }
     url
@@ -52,15 +53,16 @@ where
         Ok(registration) => registration,
         Err(error) => return failed_redirect(&error),
     };
-    let (redirect, missing) = building_url_in(&locale, || match registration {
+    let scope = UrlScope::enter(&locale);
+    let redirect = match registration {
         Registration::Canonical => Redirect::route(handler, params),
         Registration::Variant(index) => dispatch_locale_index!(
             index,
             N => Redirect::route(Variant::<H, N>(handler), params),
             _ => failed_redirect(&no_url(&format!("index {index}"))),
         ),
-    });
-    if missing {
+    };
+    if scope.missing() {
         return failed_redirect(&no_translated_param(&locale));
     }
     redirect

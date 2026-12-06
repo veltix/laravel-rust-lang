@@ -1,5 +1,6 @@
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::future::Future;
+use std::marker::PhantomData;
 
 use laravel::context::{self, Context};
 
@@ -9,40 +10,58 @@ const KEY: &str = "laravel_rust_lang.locale";
 
 tokio::task_local! {
     static LOCALE: String;
-    static URL_LOCALE: UrlLocale;
 }
 
-/// The locale a URL is being built for, and whether a translated parameter had no value in it.
-struct UrlLocale {
-    locale: String,
-    missing: Cell<bool>,
+thread_local! {
+    /// The locale a URL is being built for, and whether a translated parameter had no value in
+    /// it. Only set by [`UrlScope`] around a synchronous URL build, so no other request sees it.
+    static URL_LOCALE: RefCell<Option<(String, bool)>> = const { RefCell::new(None) };
 }
 
-/// Runs `build` with `locale` as the locale that translated route parameters, such as a
-/// [`Translations`](crate::Translations) slug, fill a URL in. Also returns whether one of them had
-/// no value in `locale`. The scope is the synchronous call itself, so nothing outlives it and no
-/// other request or task sees it.
-pub(crate) fn building_url_in<R>(locale: &str, build: impl FnOnce() -> R) -> (R, bool) {
-    let scope = UrlLocale {
-        locale: locale.to_owned(),
-        missing: Cell::new(false),
-    };
-    URL_LOCALE.sync_scope(scope, || {
-        let built = build();
-        (built, URL_LOCALE.with(|scope| scope.missing.get()))
-    })
+/// While alive, translated route parameters, such as a [`Translations`](crate::Translations)
+/// slug, fill URLs in its locale. Dropping it restores the enclosing scope. It isn't `Send`, so it
+/// can't be held across an `.await` in a spawned task.
+pub(crate) struct UrlScope {
+    previous: Option<(String, bool)>,
+    _not_send: PhantomData<*const ()>,
 }
 
-/// The locale a URL parameter is filled in: the one a URL is being built for, else the current one.
+impl UrlScope {
+    pub(crate) fn enter(locale: &str) -> Self {
+        let previous = URL_LOCALE.with(|current| current.replace(Some((locale.to_owned(), false))));
+        Self {
+            previous,
+            _not_send: PhantomData,
+        }
+    }
+
+    /// Whether a translated parameter had no value in the scope's locale.
+    pub(crate) fn missing(&self) -> bool {
+        URL_LOCALE.with(|current| current.borrow().as_ref().is_some_and(|(_, missing)| *missing))
+    }
+}
+
+impl Drop for UrlScope {
+    fn drop(&mut self) {
+        let previous = self.previous.take();
+        URL_LOCALE.with(|current| *current.borrow_mut() = previous);
+    }
+}
+
+/// The locale a URL parameter is filled in: the [`UrlScope`]'s, else the current one.
 pub(crate) fn url_locale() -> String {
     URL_LOCALE
-        .try_with(|scope| scope.locale.clone())
-        .unwrap_or_else(|_| locale())
+        .with(|current| current.borrow().as_ref().map(|(locale, _)| locale.clone()))
+        .unwrap_or_else(locale)
 }
 
 /// Notes that a translated route parameter had no value in the [`url_locale`].
 pub(crate) fn url_parameter_missing() {
-    let _ = URL_LOCALE.try_with(|scope| scope.missing.set(true));
+    URL_LOCALE.with(|current| {
+        if let Some((_, missing)) = current.borrow_mut().as_mut() {
+            *missing = true;
+        }
+    });
 }
 
 /// Reads the language configuration, or `None` outside the application or

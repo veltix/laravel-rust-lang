@@ -193,7 +193,7 @@ mod template {
 #[cfg(feature = "inertia")]
 mod props {
     use laravel::http::Request;
-    use laravel::inertia::Props;
+    use laravel::inertia::{self, Props};
     use serde_json::json;
 
     use crate::catalog::frontend_messages;
@@ -219,14 +219,20 @@ mod props {
             return Props::new();
         };
         let current = locale();
+        let messages = frontend_messages(&current, &fallback, &files);
+        let alternates = crate::alternates(request);
+        // Lazy, so the switcher sees the slugs `Localized` found while the handler ran.
         Props::new().with(
             "lang",
-            json!({
-                "locale": current,
-                "fallback_locale": fallback,
-                "locales": locales,
-                "alternates": crate::alternates(request),
-                "messages": frontend_messages(&current, &fallback, &files),
+            inertia::lazy(async move || {
+                let alternates = crate::switcher::published_alternates().unwrap_or(alternates);
+                json!({
+                    "locale": current,
+                    "fallback_locale": fallback,
+                    "locales": locales,
+                    "alternates": alternates,
+                    "messages": messages,
+                })
             }),
         )
     }
