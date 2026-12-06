@@ -46,6 +46,26 @@ pub(crate) enum LocaleMatch {
     Canonical,
 }
 
+/// Where `localized` registered a handler in a locale.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LocaleRoute {
+    pub(crate) locale: String,
+    /// The URI pattern.
+    pub(crate) uri: String,
+    /// The route's domain in domain mode, as the framework stores it.
+    pub(crate) domain: Option<String>,
+}
+
+impl LocaleRoute {
+    /// Whether the locale serves the canonical registration rather than a `Variant` of its own.
+    fn shares(&self, canonical: &str) -> bool {
+        self.domain.is_none() && self.uri == canonical
+    }
+}
+
+/// A URI pattern on a domain, `None` for a route on any host.
+type PatternKey = (Option<String>, String);
+
 /// Builds a handler's URL for a locale index from positional or named string parameters.
 pub(crate) type Builder = Arc<dyn Fn(usize, &[String], &[(String, String)]) -> laravel::Result<String> + Send + Sync>;
 
@@ -57,15 +77,15 @@ struct Localized {
     )]
     name: &'static str,
     canonical: String,
-    /// Locale and URI pattern, in `LANG_LOCALES` order.
-    uris: Vec<(String, String)>,
+    /// In `LANG_LOCALES` order.
+    routes: Vec<LocaleRoute>,
     build: Builder,
 }
 
 #[derive(Default)]
 struct Registry {
     handlers: HashMap<TypeId, Localized>,
-    patterns: HashMap<String, (TypeId, LocaleMatch)>,
+    patterns: HashMap<PatternKey, (TypeId, LocaleMatch)>,
     /// Every registration with the application that made it, which `handlers` and `patterns`
     /// don't keep when several applications share the process, as tests do.
     registrations: Vec<Recorded>,
@@ -77,7 +97,7 @@ struct Recorded {
     handler: TypeId,
     name: &'static str,
     canonical: String,
-    uris: Vec<(String, String)>,
+    routes: Vec<LocaleRoute>,
     build: Builder,
 }
 
@@ -89,38 +109,35 @@ fn read<R>(f: impl FnOnce(&Registry) -> R) -> R {
 
 /// Records a localized route. A pattern already recorded, such as a `POST` route on a `GET`
 /// route's URI, keeps its first handler.
-pub(crate) fn record(
-    handler: TypeId,
-    name: &'static str,
-    canonical: &str,
-    uris: Vec<(String, String)>,
-    build: Builder,
-) {
+pub(crate) fn record(handler: TypeId, name: &'static str, canonical: &str, routes: Vec<LocaleRoute>, build: Builder) {
     let mut registry = REGISTRY.write().unwrap_or_else(PoisonError::into_inner);
     registry.registrations.push(Recorded {
         application: crate::routing::localized::application(),
         handler,
         name,
         canonical: canonical.to_owned(),
-        uris: uris.clone(),
+        routes: routes.clone(),
         build: Arc::clone(&build),
     });
-    for (locale, uri) in &uris {
-        let found = if uri == canonical {
-            LocaleMatch::Shared(locale.clone())
+    for route in &routes {
+        let found = if route.shares(canonical) {
+            LocaleMatch::Shared(route.locale.clone())
         } else {
-            LocaleMatch::Locale(locale.clone())
+            LocaleMatch::Locale(route.locale.clone())
         };
-        registry.patterns.entry(uri.clone()).or_insert((handler, found));
+        registry
+            .patterns
+            .entry((route.domain.clone(), route.uri.clone()))
+            .or_insert((handler, found));
     }
     registry
         .patterns
-        .entry(canonical.to_owned())
+        .entry((None, canonical.to_owned()))
         .or_insert((handler, LocaleMatch::Canonical));
     registry.handlers.entry(handler).or_insert(Localized {
         name,
         canonical: canonical.to_owned(),
-        uris,
+        routes,
         build,
     });
 }
@@ -157,16 +174,32 @@ pub(crate) fn check(application: u64) -> Result<(), String> {
     })?;
 
     let base = path_of(&laravel::url::to("/"));
-    for Recorded { name, uris, build, .. } in ours {
-        for (index, (locale, uri)) in uris.iter().enumerate() {
+    for Recorded {
+        name, routes, build, ..
+    } in ours
+    {
+        for (index, LocaleRoute { locale, uri, domain }) in routes.iter().enumerate() {
             let (positional, expected) = filled(uri);
             let url = build_with_domain(&build, index, positional)
                 .map_err(|error| format!("laravel-rust-lang: can't build the `{locale}` URL of `{name}`: {error}"))?;
             let served = percent_decode_str(&path_of(&url)).decode_utf8_lossy().into_owned();
-            if served.trim_end_matches('/') != format!("{}{expected}", base.trim_end_matches('/')).trim_end_matches('/')
-            {
+            // A domain route's URL has the domain's root, not `APP_URL`'s path.
+            let (expected, served, groups) = match domain {
+                Some(domain) => (
+                    format!("{domain}{expected}"),
+                    format!("{}{served}", host_of(&url)),
+                    "a prefix or domain group",
+                ),
+                None => (
+                    format!("{}{expected}", base.trim_end_matches('/')),
+                    served,
+                    "a prefix group",
+                ),
+            };
+            if served.trim_end_matches('/') != expected.trim_end_matches('/') {
                 return Err(format!(
-                    "laravel-rust-lang: localized() can't be used inside a prefix group: `{name}` was registered at `{uri}` but is served at `{served}`"
+                    "laravel-rust-lang: localized() can't be used inside {groups}: `{name}` was registered at `{}{uri}` but is served at `{served}`",
+                    domain.as_deref().unwrap_or_default()
                 ));
             }
         }
@@ -223,6 +256,13 @@ fn filled(uri: &str) -> (Vec<String>, String) {
         }
     }
     (values, path)
+}
+
+/// The host of an absolute URL, in lowercase and without its port.
+fn host_of(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    authority.split(':').next().unwrap_or_default().to_ascii_lowercase()
 }
 
 /// The path of an absolute URL, without its query or fragment.
@@ -303,13 +343,19 @@ pub(crate) enum Registration {
 pub(crate) fn registration(handler: TypeId, locale: &str) -> Option<Option<Registration>> {
     read(|registry| {
         let found = registry.handlers.get(&handler)?;
-        Some(found.uris.iter().position(|(l, _)| l == locale).map(|index| {
-            if found.uris[index].1 == found.canonical {
-                Registration::Canonical
-            } else {
-                Registration::Variant(index)
-            }
-        }))
+        Some(
+            found
+                .routes
+                .iter()
+                .position(|route| route.locale == locale)
+                .map(|index| {
+                    if found.routes[index].shares(&found.canonical) {
+                        Registration::Canonical
+                    } else {
+                        Registration::Variant(index)
+                    }
+                }),
+        )
     })
 }
 
@@ -320,17 +366,22 @@ pub(crate) fn uri(handler: TypeId, locale: &str) -> Option<String> {
         registry
             .handlers
             .get(&handler)?
-            .uris
+            .routes
             .iter()
-            .find(|(l, _)| l == locale)
-            .map(|(_, uri)| uri.clone())
+            .find(|route| route.locale == locale)
+            .map(|route| route.uri.clone())
     })
 }
 
-/// Whether a matched route's pattern is a locale's URL or the canonical one. `None` for routes
-/// outside `localized`.
-pub(crate) fn locale_of_pattern(uri_pattern: &str) -> Option<LocaleMatch> {
-    read(|registry| registry.patterns.get(uri_pattern).map(|(_, found)| found.clone()))
+/// Whether a matched route's domain and pattern are a locale's URL or the canonical one. `None`
+/// for routes outside `localized`.
+pub(crate) fn locale_of(domain: Option<&str>, uri_pattern: &str) -> Option<LocaleMatch> {
+    read(|registry| {
+        registry
+            .patterns
+            .get(&(domain.map(str::to_owned), uri_pattern.to_owned()))
+            .map(|(_, found)| found.clone())
+    })
 }
 
 /// The index of `locale` in `LANG_LOCALES`, when it has a localized URL.
@@ -376,20 +427,23 @@ pub(crate) struct LocaleUrl {
     pub(crate) untranslated: bool,
 }
 
-/// Every locale's URL for the route with `pattern`, filled with the current request's `params`.
-/// A parameter in `slugs` takes each locale's own slug instead.
+/// Every locale's URL for the route with `pattern` on `domain`, filled with the current request's
+/// `params`. A parameter in `slugs` takes each locale's own slug instead.
 pub(crate) fn alternates_for_pattern(
+    domain: Option<&str>,
     pattern: &str,
     params: &[(String, String)],
     slugs: &FoundSlugs,
 ) -> Option<Vec<LocaleUrl>> {
     let (locales, build) = read(|registry| {
-        let (handler, _) = registry.patterns.get(pattern)?;
+        let (handler, _) = registry
+            .patterns
+            .get(&(domain.map(str::to_owned), pattern.to_owned()))?;
         let found = registry.handlers.get(handler)?;
         let locales: Vec<(String, bool)> = found
-            .uris
+            .routes
             .iter()
-            .map(|(locale, uri)| (locale.clone(), *uri == found.canonical))
+            .map(|route| (route.locale.clone(), route.shares(&found.canonical)))
             .collect();
         Some((locales, Arc::clone(&found.build)))
     })?;
@@ -426,11 +480,18 @@ pub(crate) fn alternates_for_pattern(
 /// Route parameter names and values.
 type Captured = Vec<(String, String)>;
 
-/// The localized route pattern a request path matches, with its decoded parameters, such as
-/// `/tooted/{id}` and `[("id", "kõik asjad")]` for `/tooted/k%C3%B5ik%20asjad`. When several
-/// patterns match, the router's order wins: a literal segment over a parameter, a parameter
-/// over a wildcard.
-pub(crate) fn match_path(path: &str) -> Option<(String, Captured)> {
+/// A localized route a request path on `host` matches.
+pub(crate) struct PathMatch {
+    pub(crate) domain: Option<String>,
+    pub(crate) pattern: String,
+    pub(crate) params: Captured,
+}
+
+/// The localized route pattern a request path on `host` matches, with its decoded parameters,
+/// such as `/tooted/{id}` and `[("id", "kõik asjad")]` for `/tooted/k%C3%B5ik%20asjad`. When
+/// several patterns match, the router's order wins: a route on the host's domain over one on any
+/// host, then a literal segment over a parameter, a parameter over a wildcard.
+pub(crate) fn match_path(host: &str, path: &str) -> Option<PathMatch> {
     let segments: Option<Vec<String>> = path
         .trim_matches('/')
         .split('/')
@@ -442,12 +503,17 @@ pub(crate) fn match_path(path: &str) -> Option<(String, Captured)> {
         registry
             .patterns
             .keys()
-            .filter_map(|pattern| {
+            .filter(|(domain, _)| domain.as_ref().is_none_or(|domain| domain.eq_ignore_ascii_case(host)))
+            .filter_map(|(domain, pattern)| {
                 let (ranks, params) = match_pattern(pattern, &segments)?;
-                Some((ranks, pattern, params))
+                Some(((domain.is_some(), ranks), domain, pattern, params))
             })
             .max_by(|a, b| a.0.cmp(&b.0))
-            .map(|(_, pattern, params)| (pattern.clone(), params))
+            .map(|(_, domain, pattern, params)| PathMatch {
+                domain: domain.clone(),
+                pattern: pattern.clone(),
+                params,
+            })
     })
 }
 
@@ -573,13 +639,10 @@ mod tests {
         assert_eq!(uri(type_id(&show), "et").as_deref(), Some("/tooted/{id}"));
         assert_eq!(uri(type_id(&show), "en").as_deref(), Some("/en/products/{id}"));
         assert_eq!(uri(type_id(&untranslated), "et").as_deref(), Some("/x"));
-        assert_eq!(
-            locale_of_pattern("/tooted/{id}"),
-            Some(LocaleMatch::Locale("et".into()))
-        );
-        assert_eq!(locale_of_pattern("/products/{id}"), Some(LocaleMatch::Canonical));
-        assert_eq!(locale_of_pattern("/x"), Some(LocaleMatch::Shared("et".into())));
-        assert_eq!(locale_of_pattern("/nope"), None);
+        assert_eq!(locale_of(None, "/tooted/{id}"), Some(LocaleMatch::Locale("et".into())));
+        assert_eq!(locale_of(None, "/products/{id}"), Some(LocaleMatch::Canonical));
+        assert_eq!(locale_of(None, "/x"), Some(LocaleMatch::Shared("et".into())));
+        assert_eq!(locale_of(None, "/nope"), None);
     }
 
     #[tokio::test]
@@ -599,7 +662,7 @@ mod tests {
             assert_eq!(locale_index("fr"), None);
 
             let alternates =
-                alternates_for_pattern("/tooted/{id}", &[("id".into(), "5".into())], &FoundSlugs::new()).unwrap();
+                alternates_for_pattern(None, "/tooted/{id}", &[("id".into(), "5".into())], &FoundSlugs::new()).unwrap();
             let alternates: Vec<(String, String)> = alternates
                 .into_iter()
                 .map(|found| (found.locale, found.url.unwrap()))
@@ -609,7 +672,7 @@ mod tests {
             assert_eq!(alternates[1].0, "en");
             assert!(alternates[1].1.ends_with("/en/products/5"), "{alternates:?}");
 
-            let shared: Vec<(String, bool)> = alternates_for_pattern("/x", &[], &FoundSlugs::new())
+            let shared: Vec<(String, bool)> = alternates_for_pattern(None, "/x", &[], &FoundSlugs::new())
                 .unwrap()
                 .into_iter()
                 .map(|found| (found.locale, found.shared))

@@ -7,7 +7,7 @@ use laravel::routing::{Handler, RouteHandler, Router};
 
 use super::Variant;
 use super::canonical::{Canonical, DetectOnRoot, Shared};
-use super::registry::{self, Builder, MAX_LOCALES, dispatch_locale_index};
+use super::registry::{self, Builder, LocaleRoute, MAX_LOCALES, dispatch_locale_index};
 use crate::config::LangConfig;
 use crate::format::Entry;
 use crate::middleware::SESSION_KEY;
@@ -159,6 +159,10 @@ fn register<H, T, R>(
         router.on(methods, &canonical, handler).middleware(middleware.clone());
         return;
     }
+    if config.domain_mode() {
+        register_on_domains(router, methods, &canonical, handler, middleware, config);
+        return;
+    }
 
     let uris: Vec<(String, String)> = config
         .locales
@@ -217,11 +221,84 @@ fn register<H, T, R>(
         }, _ => {});
     }
 
+    let routes = uris
+        .into_iter()
+        .map(|(locale, uri)| LocaleRoute {
+            locale,
+            uri,
+            domain: None,
+        })
+        .collect();
     registry::record(
         std::any::TypeId::of::<H>(),
         std::any::type_name::<H>(),
         &canonical,
-        uris,
+        routes,
+        build,
+    );
+}
+
+/// Domain mode: each locale's `Variant` on its own domain at the translated path, without a
+/// prefix, and the canonical route on any host. Domain routes take precedence, so the canonical
+/// route only answers paths a domain doesn't serve, and hosts that aren't a locale's.
+fn register_on_domains<H, T, R>(
+    router: &mut Router,
+    methods: &[Method],
+    canonical: &str,
+    handler: H,
+    middleware: &MiddlewareGroup,
+    config: &LangConfig,
+) where
+    H: Handler<T> + RouteHandler<R>,
+    T: 'static,
+{
+    let routes: Vec<LocaleRoute> = config
+        .locales
+        .iter()
+        .map(|locale| LocaleRoute {
+            locale: locale.clone(),
+            uri: join(&translated_path(canonical, locale, config)),
+            domain: config.route_domain(locale),
+        })
+        .collect();
+
+    let build: Builder = {
+        let handler = handler.clone();
+        Arc::new(move |index, positional, named| {
+            dispatch_locale_index!(
+                index,
+                N => registry::url(Variant::<H, N>(handler.clone()), positional, named),
+                _ => Err(laravel::abort_with(500, format!("laravel-rust-lang: no locale has index {index}"))),
+            )
+        })
+    };
+
+    router
+        .on(methods, canonical, handler.clone())
+        .middleware(Canonical {
+            config: config.clone(),
+            build: Arc::clone(&build),
+        })
+        .middleware(middleware.clone());
+
+    for (index, route) in routes.iter().enumerate() {
+        // Boot validation rejects a locale without a domain; until then it has no route.
+        let Some(domain) = &route.domain else { continue };
+        router.domain(domain).group(|group| {
+            dispatch_locale_index!(index, N => {
+                group
+                    .on(methods, &route.uri, Variant::<H, N>(handler.clone()))
+                    .middleware(UseLocale(route.locale.clone()))
+                    .middleware(middleware.clone());
+            }, _ => {});
+        });
+    }
+
+    registry::record(
+        std::any::TypeId::of::<H>(),
+        std::any::type_name::<H>(),
+        canonical,
+        routes,
         build,
     );
 }
@@ -232,17 +309,26 @@ fn normalize(uri: &str) -> String {
 }
 
 fn localized_uri(canonical: &str, locale: &str, config: &LangConfig) -> String {
-    let path: Vec<String> = canonical
-        .split('/')
-        .filter(|segment| !segment.is_empty())
-        .map(|segment| translate(segment, locale, &config.fallback_locale))
-        .collect();
+    let path = translated_path(canonical, locale, config);
     let prefixed = config.prefix_default_locale || locale != config.default_locale;
     let prefix = if prefixed { format!("/{locale}") } else { String::new() };
     match (prefix.is_empty(), path.is_empty()) {
         (true, true) => "/".to_owned(),
         _ => format!("{prefix}/{}", path.join("/")).trim_end_matches('/').to_owned(),
     }
+}
+
+/// The canonical URI's segments, translated into `locale`.
+fn translated_path(canonical: &str, locale: &str, config: &LangConfig) -> Vec<String> {
+    canonical
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(|segment| translate(segment, locale, &config.fallback_locale))
+        .collect()
+}
+
+fn join(segments: &[String]) -> String {
+    format!("/{}", segments.join("/"))
 }
 
 /// A literal segment's translation in `locale`, else `fallback`, else the segment itself.

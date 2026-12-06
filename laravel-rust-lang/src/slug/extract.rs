@@ -92,7 +92,7 @@ async fn extract<M: Sluggable>(request: &Request) -> Result<M, Response> {
         .into_response()
     })?;
     // The canonical URL's middleware already chose the visitor's language.
-    let locale = match registry::locale_of_pattern(route.uri()) {
+    let locale = match registry::locale_of(route.domain(), route.uri()) {
         Some(LocaleMatch::Locale(locale)) => locale,
         _ => crate::locale(),
     };
@@ -155,7 +155,7 @@ fn url_in(route: &CurrentRoute, parameter: &str, slug: &str, locale: &str) -> Op
             (name.clone(), value.to_owned())
         })
         .collect();
-    registry::alternates_for_pattern(route.uri(), &params, &FoundSlugs::new())?
+    registry::alternates_for_pattern(route.domain(), route.uri(), &params, &FoundSlugs::new())?
         .into_iter()
         .find(|found| found.locale == locale)?
         .url

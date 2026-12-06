@@ -201,3 +201,24 @@ async fn locale_of_host_ignores_case_and_default_ports() {
     assert_eq!(config.locale_of_host("example.com"), None);
     assert_eq!(config.locale_of_host("other.test"), None);
 }
+
+#[laravel::test]
+async fn empty_domains_mean_path_mode() {
+    let app = domain_app("");
+    app.boot().await.unwrap();
+    let config = config_of(&app);
+
+    assert!(!config.domain_mode());
+    assert!(config.domains().is_empty());
+}
+
+#[laravel::test]
+async fn a_trailing_comma_in_domains_is_ignored() {
+    let app = domain_app("et=a.test,en=b.test,");
+    app.boot().await.unwrap();
+    let config = config_of(&app);
+
+    assert!(config.domain_mode());
+    assert_eq!(config.domains().len(), 2);
+    assert_eq!(config.domain_of("et"), Some("a.test"));
+}

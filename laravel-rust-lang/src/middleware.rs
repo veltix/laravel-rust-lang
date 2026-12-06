@@ -16,8 +16,8 @@ pub trait PreferredLocale: Send + Sync {
     async fn preferred_locale(&self, request: &Request) -> Option<String>;
 }
 
-/// Picks the locale of the localized route's URL, else from the session, then
-/// [`PreferredLocale`], then `Accept-Language`, then the default. A URL that several locales
+/// Picks the locale of the localized route's URL, else of a locale's domain in `LANG_DOMAINS`,
+/// else from the session, then [`PreferredLocale`], then `Accept-Language`, then the default. A URL that several locales
 /// could share, such as an unprefixed default locale's `/`, gives way to the session. It only
 /// reads the session: the `laravel_rust_lang.locale` key is written by an explicit choice (a
 /// language switcher), never by negotiation, so a later change to the user's preference or
@@ -57,7 +57,7 @@ pub async fn resolve_api_locale(request: Request, next: Next) -> Response {
 /// middleware sets it too, but only after the web middleware, such as Inertia's `share`, ran.
 pub(crate) fn route_locale(request: &Request, config: &LangConfig) -> Option<String> {
     let route = request.current_route()?;
-    match registry::locale_of_pattern(route.uri())? {
+    match registry::locale_of(route.domain(), route.uri())? {
         LocaleMatch::Locale(locale) => Some(locale),
         LocaleMatch::Shared(locale) => Some(shared_locale(request, config, &locale)),
         LocaleMatch::Canonical => None,
@@ -71,13 +71,26 @@ pub(crate) fn shared_locale(request: &Request, config: &LangConfig, locale: &str
     session_locale(request, config).unwrap_or_else(|| locale.to_owned())
 }
 
-/// The locale the Phase 1 chain picks for a request: session, then [`PreferredLocale`], then
-/// `Accept-Language`, then the default.
+/// The locale the Phase 1 chain picks for a request: the locale of the request's domain in
+/// domain mode, else session, then [`PreferredLocale`], then `Accept-Language`, then the default.
 pub(crate) async fn negotiated_locale(request: &Request, config: &LangConfig) -> String {
+    if let Some(locale) = domain_locale(request, config) {
+        return locale;
+    }
     match session_locale(request, config) {
         Some(locale) => locale,
         None => detected_locale(request, config).await,
     }
+}
+
+/// The locale whose `LANG_DOMAINS` host, port included, the request was made to.
+fn domain_locale(request: &Request, config: &LangConfig) -> Option<String> {
+    if !config.domain_mode() {
+        return None;
+    }
+    let origin = request.origin();
+    let authority = origin.split_once("://").map_or(origin.as_str(), |(_, rest)| rest);
+    config.locale_of_host(authority).map(str::to_owned)
 }
 
 /// The supported locale remembered in the session by an explicit choice.

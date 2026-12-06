@@ -93,7 +93,7 @@ struct PageUrl {
 fn page_urls(request: &Request) -> Option<Vec<PageUrl>> {
     let route = request.current_route()?;
     let slugs = slug::found_for(route);
-    let urls = registry::alternates_for_pattern(route.uri(), route.params(), &slugs)?;
+    let urls = registry::alternates_for_pattern(route.domain(), route.uri(), route.params(), &slugs)?;
     let query = request.uri().query();
     Some(
         urls.into_iter()
@@ -161,11 +161,16 @@ fn return_url(request: &Request, locale: &str) -> Option<String> {
     if path.starts_with("//") || path.contains('\\') {
         return None;
     }
-    if let Some((pattern, params)) = registry::match_path(path) {
-        let url = registry::alternates_for_pattern(&pattern, &params, &FoundSlugs::new())?
-            .into_iter()
-            .find(|found| found.locale == locale)
-            .and_then(|found| found.url.ok());
+    if let Some(found) = registry::match_path(&request.host(), path) {
+        let url = registry::alternates_for_pattern(
+            found.domain.as_deref(),
+            &found.pattern,
+            &found.params,
+            &FoundSlugs::new(),
+        )?
+        .into_iter()
+        .find(|found| found.locale == locale)
+        .and_then(|found| found.url.ok());
         if let Some(url) = url {
             return Some(with_query(url, referer.query()));
         }

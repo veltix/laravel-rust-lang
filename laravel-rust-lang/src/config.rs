@@ -44,7 +44,7 @@ impl LangConfig {
     /// Whether each locale is served from its own domain.
     #[must_use]
     pub fn domain_mode(&self) -> bool {
-        !self.domains.is_empty()
+        self.domain_pairs().next().is_some()
     }
 
     /// The configured `locale -> host` pairs.
@@ -70,20 +70,32 @@ impl LangConfig {
             .map(|(locale, _)| locale)
     }
 
+    /// The domain a locale's routes are registered on: its host in lowercase, without a port,
+    /// which a route's domain can't have.
+    pub(crate) fn route_domain(&self, locale: &str) -> Option<String> {
+        let host = self.domain_of(locale)?.to_ascii_lowercase();
+        Some(host.split(':').next().unwrap_or_default().to_owned())
+    }
+
+    /// The non-empty `LANG_DOMAINS` entries: an empty value or a trailing comma adds none.
+    fn domain_pairs(&self) -> impl Iterator<Item = &String> {
+        self.domains.iter().filter(|pair| !pair.trim().is_empty())
+    }
+
     fn domain_entries(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.domains.iter().filter_map(|pair| {
+        self.domain_pairs().filter_map(|pair| {
             let (locale, host) = pair.split_once('=')?;
             Some((locale.trim(), host.trim()))
         })
     }
 
     fn validate_domains(&self) -> Result<(), String> {
-        if self.domains.is_empty() {
+        if !self.domain_mode() {
             return Ok(());
         }
         let mut seen_locales: Vec<&str> = Vec::new();
         let mut seen_hosts: Vec<String> = Vec::new();
-        for pair in &self.domains {
+        for pair in self.domain_pairs() {
             let Some((locale, host)) = pair.split_once('=') else {
                 return Err(format!("LANG_DOMAINS entry `{pair}` must look like `locale=host`."));
             };
