@@ -29,3 +29,15 @@ describe('useLang', () => {
         expect(screen.getByText('Tere Mari | 2 õuna | et')).toBeTruthy();
     });
 });
+
+describe('useLang translated', () => {
+    it('shows a translatable field in the current language', () => {
+        lang = { locale: 'et', fallback_locale: 'en', locales: ['et', 'en'], messages: {}, alternates: [] };
+        function Title() {
+            const { translated } = useLang();
+            return <h1>{translated({ en: 'Hi', et: 'Tere' })}</h1>;
+        }
+        render(<Title />);
+        expect(screen.getByRole('heading').textContent).toBe('Tere');
+    });
+});

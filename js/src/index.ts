@@ -17,10 +17,15 @@ export interface LangProps {
     alternates: Alternate[];
 }
 
+/** A translatable field: text per locale, as the Rust `Translations` serializes. */
+export type Translated = Record<string, string> | string | null | undefined;
+
 export interface Translator {
     t: (key: string, params?: Params) => string;
     choice: (key: string, count: number, params?: Params) => string;
     has: (key: string) => boolean;
+    /** A `{locale: text}` value in the current locale; see {@link translated}. */
+    translated: (value: Translated) => string;
     locale: string;
     alternates: Alternate[];
 }
@@ -60,9 +65,33 @@ export function createTranslator(lang: LangProps | null | undefined): Translator
             const entry = messages.get(key);
             return entry !== undefined && (typeof entry === 'string' || typeof entry.other === 'string');
         },
+        translated: (value) => translated(value, lang),
         locale: lang.locale,
         alternates: lang.alternates,
     };
+}
+
+/** Text for `lang.locale`, else `fallback_locale`, else the first non-empty text in `locales`
+ * order, else any non-empty text, else `""`; empty text counts as missing. A plain string is
+ * returned as is. Mirrors `Translations::get_or_fallback_in` (see translated.json). */
+export function translated(value: Translated, lang: LangProps | null | undefined): string {
+    if (value === null || value === undefined) return '';
+    if (typeof value === 'string') return value;
+    const text = (locale: string): string | undefined => {
+        if (!Object.hasOwn(value, locale)) return undefined;
+        const found = value[locale];
+        return typeof found === 'string' && found !== '' ? found : undefined;
+    };
+    const { locale = '', fallback_locale = '', locales = [] } = lang ?? {};
+    for (const wanted of [locale, fallback_locale, ...locales]) {
+        const found = text(wanted);
+        if (found !== undefined) return found;
+    }
+    for (const other of Object.keys(value).sort()) {
+        const found = text(other);
+        if (found !== undefined) return found;
+    }
+    return '';
 }
 
 function pluralRules(locale: string): Intl.PluralRules | null {

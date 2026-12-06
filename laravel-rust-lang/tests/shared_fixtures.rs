@@ -33,6 +33,14 @@ fn js_package_has_the_same_formatting_cases() {
 }
 
 #[test]
+fn js_package_has_the_same_translated_cases() {
+    assert_same(
+        "laravel-rust-lang/tests-shared/translated.json",
+        "js/test/fixtures/translated.json",
+    );
+}
+
+#[test]
 fn every_package_ships_the_repository_license() {
     for copy in [
         "laravel-rust-lang/LICENSE",

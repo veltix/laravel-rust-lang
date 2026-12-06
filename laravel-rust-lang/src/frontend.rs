@@ -12,7 +12,7 @@ mod template {
     use laravel::view::minijinja::{Environment, Error, ErrorKind, State, Value};
 
     use crate::locale::with_config;
-    use crate::{choice, get, locale};
+    use crate::{Translations, choice, get, locale};
 
     pub(crate) fn register(environment: &mut Environment<'static>) {
         environment.add_function("t", translate);
@@ -20,6 +20,7 @@ mod template {
         environment.add_function("locales", || {
             with_config(|config| config.locales.clone()).unwrap_or_default()
         });
+        environment.add_filter("translated", translated);
         environment.add_function("alternates", || {
             Value::from_serialize(crate::switcher::current_alternates())
         });
@@ -133,6 +134,27 @@ mod template {
                 format!("a route parameter must be a string, a number or a map with an `id`, not {kind}"),
             )),
         }
+    }
+
+    /// `{{ post.title|translated }}`: a `{locale: text}` object in the current locale, falling back
+    /// as [`Translations::get`](crate::Translations::get) does. Any other value is shown as is.
+    fn translated(value: Value) -> String {
+        if value.is_undefined() || value.is_none() {
+            return String::new();
+        }
+        if value.kind() != ValueKind::Map {
+            return value.to_string();
+        }
+        let texts: Translations = value
+            .try_iter()
+            .into_iter()
+            .flatten()
+            .filter_map(|locale| {
+                let text = value.get_item(&locale).ok()?;
+                Some((locale.as_str()?.to_owned(), text.as_str()?.to_owned()))
+            })
+            .collect();
+        texts.get().to_owned()
     }
 
     /// `t(key, name=value, ..)`; an integer `count` picks the plural form.

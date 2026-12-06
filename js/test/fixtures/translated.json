@@ -1,0 +1,87 @@
+{
+  "config": {
+    "locales": [
+      "et",
+      "en",
+      "fi"
+    ],
+    "fallback_locale": "fi"
+  },
+  "cases": [
+    {
+      "name": "current locale present",
+      "locale": "et",
+      "value": {
+        "et": "Tere",
+        "en": "Hi"
+      },
+      "expected": "Tere"
+    },
+    {
+      "name": "current empty falls back to fallback locale",
+      "locale": "et",
+      "value": {
+        "et": "",
+        "fi": "Moi",
+        "en": "Hi"
+      },
+      "expected": "Moi"
+    },
+    {
+      "name": "fallback missing uses locales order not key order",
+      "locale": "fi",
+      "value": {
+        "de": "Hallo",
+        "en": "Hi"
+      },
+      "expected": "Hi"
+    },
+    {
+      "name": "fallback empty uses locales order",
+      "locale": "en",
+      "value": {
+        "en": "",
+        "fi": "",
+        "de": "Hallo",
+        "et": "Tere"
+      },
+      "expected": "Tere"
+    },
+    {
+      "name": "unlisted locales are the last resort, in key order",
+      "locale": "en",
+      "value": {
+        "de": "Hallo",
+        "da": "Hej"
+      },
+      "expected": "Hej"
+    },
+    {
+      "name": "all empty",
+      "locale": "et",
+      "value": {
+        "et": "",
+        "en": ""
+      },
+      "expected": ""
+    },
+    {
+      "name": "empty object",
+      "locale": "et",
+      "value": {},
+      "expected": ""
+    },
+    {
+      "name": "plain string passes through",
+      "locale": "et",
+      "value": "Tere",
+      "expected": "Tere"
+    },
+    {
+      "name": "null is empty",
+      "locale": "et",
+      "value": null,
+      "expected": ""
+    }
+  ]
+}
