@@ -13,6 +13,7 @@ Language switcher components, ready to copy:
 - Vue: [references/vue.md](references/vue.md)
 - Svelte: [references/svelte.md](references/svelte.md)
 - MiniJinja templates: [references/minijinja.md](references/minijinja.md)
+- Translatable model fields (`Translations`): [references/translatable-fields.md](references/translatable-fields.md)
 
 ## Install
 

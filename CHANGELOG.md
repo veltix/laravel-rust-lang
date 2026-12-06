@@ -2,6 +2,19 @@
 
 All notable changes to `laravel-rust-lang`, `laravel-rust-lang-macros` and the `laravel-rust-lang` npm package are documented here. The project follows [Semantic Versioning](https://semver.org/).
 
+## 0.2.0 (Unreleased)
+
+### Crate (`laravel-rust-lang`)
+
+- `Translations`: one text per language in a single JSON column, with a fallback chain (current locale, fallback locale, `LANG_LOCALES` order, any text), `get`, `get_in`, `get_or_fallback_in`, `set`, `has` and `locales`. Empty strings count as missing.
+- New `database` cargo feature (plus `database-sqlite`, `database-postgres` and `database-mysql` passthroughs, which `laravel-rust-lang` needs because `database` alone selects no driver): `Translations` as a model column and a validated input field, and `Post::title.locale("et")` (`TranslatedColumn`) for per-language queries.
+- Validation rules for `Translations` fields: `required_default_locale()`, `required_locales()`, `known_locales()`, `max_length(n)`, and `per_locale` for per-language `title.en` errors, with messages in `translations.json` (English, Estonian), copied by `lang:publish`.
+- MiniJinja `translated` filter.
+
+### npm package (`laravel-rust-lang`)
+
+- `translated(value, lang)` and `translated(value)` on every adapter's translator (`useLang()`).
+
 ## 0.1.0 (Unreleased)
 
 First release.

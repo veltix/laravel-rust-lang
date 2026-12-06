@@ -24,6 +24,7 @@ The crate also ships an agent skill in `skills/laravel-rust-lang/`: `SKILL.md` a
 - [URLs: `route!` and `redirect!`](#urls-route-and-redirect)
 - [Frontend and language switchers](#frontend-and-language-switchers)
 - [Validation messages](#validation-messages)
+- [Translatable fields](#translatable-fields)
 - [Authorization messages](#authorization-messages)
 - [Commands](#commands)
 - [Limits and caveats](#limits-and-caveats)
@@ -371,6 +372,130 @@ A new locale therefore shows English validation messages until its `lang/{locale
 - The package recognizes the framework's English messages to translate them. Messages longer than 4 KB aren't examined and are left as they are.
 - A renderer the application registers for `InvalidInput` itself takes precedence over the package's.
 
+## Translatable fields
+
+`Translations` stores one text per language, such as a post title in every locale, in a single `json`/`jsonb` column. It serializes as a plain `{locale: text}` object, so the Inertia prop and the database column look the same.
+
+```json
+{ "et": "Tere", "en": "Hello" }
+```
+
+An empty string counts as missing, so a half-translated record shows another language's text instead of nothing. A blank form field arrives as `null` and is left out.
+
+**Feature flags.** `Translations` is a plain serde type by default: it displays and works in props and templates. Using it as a model column or a validated input field needs this crate's `database` feature, which derives the framework's `db::Json`. `database` doesn't pick a database driver. Enable one of `database-sqlite`, `database-postgres` or `database-mysql` (each includes `database`), or enable the driver on `laravel-rust` yourself and let cargo unify the features. `compat/check.sh` in this repository compiles the combinations an application can use.
+
+```toml
+laravel-rust-lang = { version = "0.2", features = ["database-postgres"] }
+```
+
+Add a `json` (or `jsonb`) column in a migration; the field is `Translations`, or `Option<Translations>` for a nullable column.
+
+### Reading
+
+| Method | Returns |
+| --- | --- |
+| `get()` | text in the current locale, with the fallback below |
+| `get_in("et")` | `Option<&str>`: exactly that locale; an empty string is `None` |
+| `get_or_fallback_in("et")` | `&str`: that locale, with the fallback below |
+| `has("et")` | whether that locale has non-empty text |
+| `locales()` / `iter()` | the locales (and texts) that have an entry, in key order |
+| `set(locale, text)` / `with(..)` / `remove(locale)` | change one language |
+
+The fallback order is the requested locale, then `LANG_FALLBACK_LOCALE`, then the first non-empty text in `LANG_LOCALES` order, then any non-empty text, then `""`. A record with only `et` filled therefore shows the Estonian text in English too.
+
+### Storing, validating and querying
+
+```rust
+use laravel::model::{create, model};
+use laravel::prelude::*;
+use laravel::validation::{Rules, Valid, ValidatesRequest};
+use laravel_rust_lang::rules::{self, LocaleRule};
+use laravel_rust_lang::{TranslatedColumn, Translations};
+
+#[model]
+pub struct Post {
+    pub id: i64,
+    pub title: Translations,
+    pub body: Option<Translations>,
+}
+
+#[laravel::input]
+pub struct StorePost {
+    #[validate(required, rules::required_default_locale().max_length(255), rules::known_locales())]
+    title: Translations,
+}
+
+// Adds a `title.en`-style error per language, so a form can mark the right input.
+impl ValidatesRequest for StorePost {
+    async fn authorize(_request: &Request) -> laravel::Result<bool> {
+        Ok(true)
+    }
+
+    async fn rules(&self, _request: &Request, rules: Rules) -> laravel::Result<Rules> {
+        Ok(rules::per_locale(rules, "title", LocaleRule::new().required_default().max_length(255)))
+    }
+}
+
+pub async fn store(Valid(input): Valid<StorePost>) -> laravel::Result<Post> {
+    create!(Post { title: input.title }).await
+}
+
+pub async fn search(term: &str) -> laravel::Result<Vec<Post>> {
+    let locale = laravel_rust_lang::locale();
+    Post::query().filter(Post::title.locale(&locale).contains(term)).get().await
+}
+```
+
+- **Field rules** go in `#[validate(..)]` and report one error under the field naming the languages that failed: `required_default_locale()`, `required_locales()`, `known_locales()` (rejects languages not in `LANG_LOCALES`) and `max_length(n)`. Combine them: `rules::required_locales().max_length(255)`. Like other custom rules they skip a missing field, so pair them with `required`.
+- **`per_locale`** adds the rules from `ValidatesRequest::rules`, with one error per language under `title.en`, `title.et`, so a form can mark the right input. `LocaleRule` has `required()`, `required_default()` and `max_length(n)`.
+- Messages come from `translations.json`, with language names under `languages.{code}` in `lang/{locale}/`; `lang:publish` copies it with the other files, so add the names of your languages there. English and Estonian ship with the package.
+- Posting `title[et]=Tere` only passes `required_default_locale` when `et` is the default and fails `required_locales` with an error under `title.en`.
+- **`Post::title.locale("et")`** (import `laravel_rust_lang::TranslatedColumn`) returns a JSON-path expression for that language's text, so `.eq(..)`, `.contains(..)` and the other comparisons work in `.filter(..)` and `order_by`. The locale must consist of `A-Za-z0-9_-`, which the framework's JSON path requires.
+
+### Updating
+
+`update!` replaces the whole JSON value, so an edit that sends one language would delete the others. Merge the changes into the stored value first:
+
+```rust
+use std::collections::BTreeMap;
+
+use laravel::model::update;
+use laravel::validation::Valid;
+use laravel_rust_lang::{Translations, rules};
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct PostChanges {
+    #[validate(required, rules::known_locales())]
+    title: BTreeMap<String, Option<String>>,
+}
+
+pub async fn update(mut post: Post, Valid(changes): Valid<PostChanges>) -> laravel::Result<()> {
+    let title = merged(post.title.clone(), changes.title);
+    update!(post { title }).await?;
+    Ok(())
+}
+
+// A blank input arrives as `None` and clears that language; a language left out keeps its text.
+fn merged(mut translations: Translations, changes: BTreeMap<String, Option<String>>) -> Translations {
+    for (locale, text) in changes {
+        match text {
+            Some(text) => {
+                translations.set(locale, text);
+            }
+            None => translations.remove(&locale),
+        }
+    }
+    translations
+}
+```
+
+### Showing it
+
+- Rust: `post.title.get()`, or `format!("{}", post.title)`.
+- MiniJinja: `{{ post.title|translated }}`, with the same fallback.
+- Inertia and JavaScript: the prop is the full object; use `translated(value, lang)` or `useLang().translated(value)` from the `laravel-rust-lang` npm package.
+
 ## Authorization messages
 
 A `403` whose body contains the framework's "This action is unauthorized." (JSON, an error page or an Inertia error page) gets the current locale's translation instead. It is looked up, first match wins, in:
@@ -401,7 +526,7 @@ Copies the source locale's files (`lang/en.json`, `lang/en/**/*.json`, except `v
 laravel lang:publish [--force]
 ```
 
-Copies the package's language files (`validation.json` and `auth.json` in `en` and `et`) into `lang/en/` and `lang/et/`, skipping existing files unless `--force`. The published files are read as the application's own: edit `lang/{locale}/auth.json` to change the 403 message, and `validation.json` to change validation wording. Publishing `lang/en/validation.json` means English validation errors are no longer the framework's response byte for byte (see [Validation messages](#behavior-worth-knowing)).
+Copies the package's language files (`validation.json`, `auth.json` and `translations.json` in `en` and `et`) into `lang/en/` and `lang/et/`, skipping existing files unless `--force`. The published files are read as the application's own: edit `lang/{locale}/auth.json` to change the 403 message, and `validation.json` to change validation wording. Publishing `lang/en/validation.json` means English validation errors are no longer the framework's response byte for byte (see [Validation messages](#behavior-worth-knowing)).
 
 ### `lang:check`
 

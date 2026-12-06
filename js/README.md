@@ -143,6 +143,23 @@ createApp({ render: () => h(App, props) })
 
 `lang`, `t` and `choice` are Svelte stores that follow Inertia's rune-based `page`. The module ships as `svelte.svelte.js` because it uses runes, so the app's Svelte Vite plugin compiles it.
 
+## Translated values
+
+Model fields stored with the crate's `Translations` type reach the page as a `{locale: text}` object. Every translator's `translated(value)` picks the current language, with the crate's fallback: current locale, `fallback_locale`, the first non-empty text in `locales` order, then any non-empty text, then `''`. Empty strings count as missing, and `null`, `undefined` or a plain string are accepted.
+
+```tsx
+import { useLang } from 'laravel-rust-lang/react';
+import type { Translated } from 'laravel-rust-lang';
+
+export default function PostTitle({ post }: { post: { title: Translated } }) {
+    const { translated } = useLang();
+
+    return <h1>{translated(post.title)}</h1>;
+}
+```
+
+Outside a framework adapter, call `translated(value, lang)` with the `lang` prop.
+
 ## Language switchers
 
 `alternates` lists one entry per locale, in the server's `LANG_LOCALES` order. Render each as a plain `<a href>`, not Inertia's `<Link>`: switching must be a full page load so the server renders the root view (`<html lang>`, `hreflang` links) and every prop in the new language, and so a `/locale/{locale}` link, which writes the session, can never be prefetched by a hover.

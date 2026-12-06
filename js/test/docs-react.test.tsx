@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+
 import { render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -6,6 +9,7 @@ import Greeting from './fixtures/docs/Greeting';
 import { docsLang, fixture, expectSwitcher, referenceBlocks, singleLanguage } from './fixtures/docs/lang';
 import LanguageMenu from './fixtures/docs/LanguageMenu';
 import LanguageSwitcher from './fixtures/docs/LanguageSwitcher';
+import PostTitle from './fixtures/docs/PostTitle';
 
 let lang: LangProps;
 vi.mock('@inertiajs/react', () => ({ usePage: () => ({ props: { lang } }) }));
@@ -43,5 +47,17 @@ describe('react reference samples', () => {
         lang = docsLang;
         const { container } = render(<Greeting name="Mari" count={3} />);
         expect(container.textContent).toBe('Tere, Mari! 3 õuna');
+    });
+});
+
+describe('translated sample', () => {
+    it('is copied verbatim from the reference and js README, and renders the current language', async () => {
+        const source = await fixture('PostTitle.tsx');
+        expect(await referenceBlocks('translatable-fields.md', 'tsx')).toContain(source);
+        const readme = await readFile(resolve(__dirname, '../README.md'), 'utf8');
+        expect(readme).toContain('```tsx\n' + source + '```');
+        lang = docsLang;
+        const { container } = render(<PostTitle post={{ title: { en: 'Hello', et: 'Tere' } }} />);
+        expect(container.textContent).toBe('Tere');
     });
 });
