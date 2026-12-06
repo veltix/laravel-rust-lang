@@ -132,9 +132,13 @@ struct Formatters {
     percent: Option<PercentFormatter<DecimalFormatter>>,
 }
 
+/// How many languages each thread keeps formatters for before starting over.
+const FORMATTERS_LIMIT: usize = 256;
+
 thread_local! {
     // ICU4X formatters hold `Rc` data and are neither `Send` nor `Sync`, so the cache is per
-    // thread. It is keyed by language, script and region, of which CLDR has a bounded set.
+    // thread. It is keyed by language, script and region; any well-formed script or region is
+    // accepted, so the cache starts over at `FORMATTERS_LIMIT` entries.
     static FORMATTERS: RefCell<HashMap<LanguageIdentifier, Rc<Formatters>>> = RefCell::default();
 }
 
@@ -144,7 +148,12 @@ impl Formatters {
             return cached;
         }
         let formatters = Rc::new(Self::new(&Locale::from(language.clone())));
-        FORMATTERS.with_borrow_mut(|cache| cache.insert(language, Rc::clone(&formatters)));
+        FORMATTERS.with_borrow_mut(|cache| {
+            if cache.len() >= FORMATTERS_LIMIT {
+                cache.clear();
+            }
+            cache.insert(language, Rc::clone(&formatters));
+        });
         formatters
     }
 
@@ -324,7 +333,16 @@ mod tests {
             assert_eq!(number_in(&format!("en-u-va-x{i:04}"), 12345.5), "12,345.5");
         }
         assert_eq!(FORMATTERS.with_borrow(HashMap::len), 1);
-        assert!(super::super::known_tags() <= super::super::KNOWN_TAGS_LIMIT);
+
+        let letters = || b'A'..=b'Z';
+        let regions = letters().flat_map(|a| letters().map(move |b| format!("en-{}{}", a as char, b as char)));
+        let scripts = letters().map(|c| format!("en-Lat{}", (c as char).to_ascii_lowercase()));
+        for tag in regions.chain(scripts) {
+            // Regions have their own data (`en-AT` is "12.345,5"), so only the size is checked.
+            assert!(!number_in(&tag, 12345.5).is_empty(), "{tag}");
+            assert!(FORMATTERS.with_borrow(HashMap::len) <= FORMATTERS_LIMIT, "{tag}");
+            assert!(super::super::known_tags() <= super::super::KNOWN_TAGS_LIMIT, "{tag}");
+        }
     }
 
     #[test]
